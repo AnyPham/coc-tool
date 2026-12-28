@@ -51,6 +51,7 @@ class Phone:
         self.wide = 0          # máy gập, máy tính bảng ngang hơn 9:16: bỏ mỗi bên chừng này điểm
         self.stopped, self.job = False, None
         self.left = None       # ra khỏi game từ lúc nào
+        self.lost = 0          # mấy lần liền đưa game lên trước mà không được
 
     def stop(self):
         self.stopped = True
@@ -157,7 +158,10 @@ class Phone:
         self.wait()
         if self.front() not in (GAME, None):
             self.hands.open(GAME)
-            raise DeviceError("game không nằm trước màn hình, tool vừa mở lại.")
+            self.lost += 1
+            raise DeviceError("game không nằm trước màn hình, tool vừa mở lại." if self.lost < 4 else
+                              "máy không cho tool mở lại game. Mở COC Tool, bấm Xem lại các quyền rồi bật cho đủ.")   # Xiaomi chặn app chạy nền mở app khác
+        self.lost = 0
         now, strokes = 0, []
         for step in steps:
             what, *rest = step.replace("input ", "").split()

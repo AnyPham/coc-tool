@@ -12,8 +12,8 @@ android {
         applicationId = "vn.coctool"
         minSdk = 30   // từ Android 11 dịch vụ Trợ năng mới chụp được màn hình
         targetSdk = 35   // thấp hơn Android đang dùng quá 2 bậc thì Play Protect cảnh báo lúc cài
-        versionCode = 10
-        versionName = "1.0"
+        versionCode = 11
+        versionName = "1.1"
         buildConfigField("String", "GAME", "\"$game\"")
         manifestPlaceholders["game"] = game
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }
