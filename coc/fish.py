@@ -1,10 +1,11 @@
 """Câu cá ở sự kiện Cuộc Thi Câu Cá: nhìn xem đang ở khúc nào rồi làm đúng một việc của khúc đó.
 
 Nút tròn ở dưới màn hình cho biết đang ở khúc nào: xanh lá là thả cần được, xám là đang chờ, tím là cá cắn.
-Cá cắn mà không bấm thì game tự kéo. Cá hiếm hiện thêm một thanh có vùng vàng và con trượt chạy qua chạy lại:
-bấm lúc con trượt ở trong vùng vàng, mỗi lần trúng thì vùng vàng đổi chỗ và hẹp dần. Bấm trượt bị trừ 2 giây,
-hết 30 giây là mất cá. Con cá đã được định sẵn từ lúc thả cần: kéo trúng hết là lấy đủ, không làm nó nặng thêm được.
-Hệ số nhân chỉ nhân xu bạc nên để x1 là được bốc nhiều cá nhất, dễ ra con nặng nhất.
+Cá cắn mà không bấm thì game tự kéo. Cá to hiện thêm một thanh có vùng vàng và con trượt chạy qua chạy lại:
+bấm lúc con trượt ở trong vùng vàng, mỗi lần trúng thì vùng vàng đổi chỗ và hẹp dần, con đỏ nặng nhất phải trúng 8 lần.
+Bấm trượt bị trừ 2 giây, hết 30 giây là mất cá.
+Một lần câu tốn số cần bằng hệ số nhân, và xu bạc cũng nhân lên đúng chừng đó. Xếp hạng thì tính theo con nặng nhất nên không nhân.
+Cá nhỏ thì bảng kết quả tự đóng, có kỷ lục thì chờ mình chạm.
 """
 import difflib
 import re
@@ -14,20 +15,22 @@ from collections import Counter
 import cv2
 import numpy as np
 
-from .ban import keys
+from .ban import HERE, keys
 from .climb import CLOSE, GAME, SIZE, away, system_notice
 from .engine import Stop, green_button
 from .learn import CROSS, GO_ON, Escape
-from .vision import Word, find, plain
+from .vision import Word, find, picture, plain
 
-TITLE = "Thi Câu Cá|Fishing Contest"
+TITLE = "Câu Cá|Fishing"
+TILES = [picture(HERE / "doi-hinh" / f"o-cau-ca-{n}.png") for n in (1, 2)]   # hình con cá trên ô sự kiện, mỗi hồ một hình
 CAST, TIMES, GIFT = (452, 1315), (611, 1239), (804, 1375)   # nút tròn, hệ số nhân, ô Phần thưởng
 RODS, BUBBLE = (slice(1413, 1465), slice(340, 530)), (slice(1212, 1264), slice(574, 650))   # chỗ ghi số cần, hệ số nhân
+BAR = slice(1040, 1091)                   # mấy hàng có thanh kéo cá
 CALM, ASIDE = (450, 1000), (25, 1000)     # chạm để đóng màn kết quả; bảng lạ thì chạm sát mép, tránh trúng nút mua
 PINBALL, BACK = (807, 1500), (70, 1507)   # nút sang màn Pinball, mũi tên ở màn xếp đội hình
 LEFT, RIGHT = 258, 673      # con trượt chạy qua chạy lại giữa hai chỗ này
 SPEED = 296                 # điểm ảnh mỗi giây
-LAG = 0.09                  # từ lúc bấm tới lúc thấy kết quả, tool tự đo lại trong lúc câu
+LAG = 0.09                  # từ lúc bấm tới lúc thấy kết quả, tool tự đo lại từ lần thả cần đầu tiên
 AIM = 0.2                   # nhắm sớm hơn chính giữa bao nhiêu phần của vùng vàng
 STUCK, LOST = 60, 240       # quá chừng này giây một khúc không đổi, hoặc không thấy màn câu cá, là kẹt
 AGAIN = 4                   # mở lại game liền mấy lần mà chưa câu thêm được con nào thì thôi
@@ -70,7 +73,7 @@ def biting(img):
 
 def bar(img):
     """Thanh kéo cá: (chỗ con trượt, mép trái, mép phải của vùng vàng), None nếu không có hoặc đang lóa sáng."""
-    hsv = cv2.cvtColor(img[1040:1091, 225:700], cv2.COLOR_BGR2HSV)
+    hsv = cv2.cvtColor(img[BAR, 225:700], cv2.COLOR_BGR2HSV)
     gold = np.flatnonzero(cv2.inRange(hsv[39:], (22, 130, 170), (36, 255, 255)).mean(0) > 127)
     red = cv2.inRange(hsv[:36], (0, 150, 130), (9, 255, 255)) | cv2.inRange(hsv[:36], (172, 150, 130), (180, 255, 255))
     if len(gold) < 10 or not 300 < cv2.countNonZero(red) < 1500:   # con trượt rộng chừng 52, che gần hết vùng vàng hẹp
@@ -132,18 +135,19 @@ def fish_name(text):
 
 
 class Fisher:
-    def __init__(self, device, reader, log=print, casts=0, times=1, keep=0, claim=True):
+    def __init__(self, device, reader, log=print, casts=0, times=0, keep=0, claim=False):
         self.device, self.reader, self.log = device, reader, log
         self.casts, self.times, self.keep, self.claim = casts, times, keep, claim
         self.stopped, self.starting = False, 3   # starting: vừa bấm Bắt đầu, còn được đăng nhập lại mấy lần
-        self.inside, self.tried, self.looked = False, [], 0   # đã chắc là màn câu cá; các ô sự kiện đã mở nhầm; số lần tìm
+        self.inside, self.tried, self.looked, self.opens = False, [], 0, 0   # đã chắc là màn câu cá; các ô sự kiện đã mở nhầm; số lần tìm; lúc sự kiện mở
         self.state, self.since = None, 0        # đang ở khúc nào, từ lúc nào
         self.seen, self.acted, self.peek, self.x_since = 0, 0, 0, None   # lúc cuối thấy màn câu cá, lúc cuối bấm, xem game còn mở, nút X hiện
         self.now, self.rods, self.shown = None, None, None   # hệ số nhân trong game; số cần theo phép trừ; số cần đọc lần trước
-        self.open, self.void, self.shut = False, 0, 0   # đang câu dở; số lần thả cần không được, số lần đóng bảng chưa được
+        self.open, self.paged = False, False    # đang câu dở; đã thấy bảng kết quả của lần câu này
+        self.void, self.shut, self.dull = 0, 0, 0   # số lần thả cần không được, đóng bảng chưa được, nút cứ xám
         self.gift_at, self.gifts, self.rescued = 0, 0, 0   # từ lần câu nào thì ngó lại quà; số mốc vừa nhận; đã mở lại game mấy lần
         self.escape = Escape(self, self.rescue, lambda: time.perf_counter())   # tự gỡ màn lạ và ghi nhớ, xem learn.py
-        self.lags, self.hits, self.misses = [], 0, 0
+        self.calls, self.lags, self.hits, self.misses = [], [], 0, 0   # lệnh bấm chạy mất bao lâu, bấm xong bao lâu thì thấy trúng
         self.done, self.lost, self.lost_row = 0, 0, 0
         self.catch, self.records, self.best = Counter(), Counter(), (0, "")
 
@@ -193,26 +197,32 @@ class Fisher:
         self.shut, self.x_since, self.starting = 0, None, 0
         self.escape.home()
         if state == "xanh":
+            self.dull = 0
             self.cast(img)
         elif now - self.since > STUCK:
             return self.rescue()
+        elif state == "xám" and not self.open and not self.void and (left := self.number(img[RODS])) is not None:
+            self.wait(0.15)   # chưa bấm thả mà nút đã xám, vẫn hiện số cần: chưa phải đang chờ cá
+            if now - self.since > 5:   # xám hoài: hết cần, hay không đủ cần cho hệ số nhân đang đặt
+                if left <= self.keep or self.dull > 8:
+                    raise Stop("hết cần câu.")
+                self.dull += 1
+                self.go(TIMES)
         else:
             self.hooked()
             if state == "tím":
                 self.pull(img)
-            elif now - self.since > 15 and self.number(img[RODS]) is not None:   # đang chờ cá thì không hiện số cần
-                raise Stop("hết cần câu.")
             else:
                 self.wait(0.15)
         self.seen = self.acted = time.perf_counter()
 
-    def rescue(self):
+    def rescue(self, why="màn hình lạ, chưa biết xử lý."):
         """Kẹt: tắt game mở lại, mấy lần liền vẫn chưa câu được thì dừng."""
         if self.rescued >= AGAIN:
-            raise Stop("màn hình lạ, chưa biết xử lý.")
+            raise Stop(why)
         self.log("Bị kẹt, tool tắt game rồi mở lại.")
         self.device.close(GAME)
-        self.rescued, self.inside, self.open, self.state, self.shut, self.peek = self.rescued + 1, False, False, None, 0, 0
+        self.rescued, self.inside, self.open, self.state, self.shut, self.peek, self.void = self.rescued + 1, False, False, None, 0, 0, 0
         self.wait(3)
         self.seen = time.perf_counter()
 
@@ -248,12 +258,8 @@ class Fisher:
     def cast(self, img):
         if not self.inside and not self.arrived(img):
             return
-        if self.open:   # về lại nút xanh mà không thấy màn kết quả
-            self.open = False
-            self.done, self.lost, self.lost_row = self.done + 1, self.lost + 1, self.lost_row + 1
-            self.log(f"Lần {self.done}: mất cá.")
-            if self.lost_row >= 5:
-                raise Stop("5 lần liền không câu được con nào, xem lại giúp mình.")
+        if self.open:
+            self.settle()
         self.gifts = 0
         if self.claim and has_gift(img) and self.done >= self.gift_at:
             self.gift_at = self.done + 10   # mở ra mà không có gì để nhận thì 10 lần câu nữa mới ngó lại
@@ -263,24 +269,58 @@ class Fisher:
         rods, now = self.count(img), self.multiplier(img) or self.now
         if rods is not None and rods <= self.keep:
             raise Stop(f"còn {rods} cần câu, đúng số muốn giữ lại." if self.keep else "hết cần câu.")
-        want = self.times if rods is None else min(self.times, rods - self.keep)
-        if self.now is None or now != self.now or now > want:
+        want = self.times or now   # 0: cứ để như trong game, gần hết cần mới tự hạ
+        if want and rods is not None:
+            want = min(want, rods - self.keep)
+        if self.times and (self.now is None or now != self.now) or now and now > want:
             return self.set_times(want)
+        if now != self.now:
+            self.now = now
+            self.log(f"Hệ số nhân x{now}" + (f", còn {rods} cần." if rods else "."))
+        if self.void > 1 and now is None and self.unveil(img):
+            return None
         if self.void >= 4:
+            if rods:
+                return self.rescue("còn cần mà bấm thả không được.")
             raise Stop("bấm thả cần mà game không câu, chắc là hết cần.")
         self.void += 1
-        self.device.tap(*CAST)
-        self.acted = end = time.perf_counter()
-        while button(self.device.screenshot()) == "xanh" and time.perf_counter() - end < 1.5:
+        self.device.shell([])   # đang mở app khác thì báo lỗi ở đây, khỏi bấm
+        sent = time.perf_counter()
+        self.device.hit(*CAST).wait(9)
+        self.calls = self.calls[-4:] + [time.perf_counter() - sent]
+        while button(self.device.screenshot()) == "xanh":
+            if time.perf_counter() - sent > 1.5:   # mạng chậm: chờ thêm, mỗi lần lâu hơn
+                return self.wait(2 * self.void - 2)
             self.wait(0.08)
+
+    def settle(self):
+        """Về lại nút xanh mà chưa ghi được con nào: mất cá, hoặc bảng kết quả tự đóng trước khi đọc kịp."""
+        self.open, self.done = False, self.done + 1
+        if self.paged:
+            self.lost_row = self.rescued = 0
+            self.catch["chưa kịp đọc"] += 1
+            return self.log(f"Lần {self.done}: được cá, bảng tự đóng trước khi đọc kịp.")
+        self.lost, self.lost_row = self.lost + 1, self.lost_row + 1
+        self.log(f"Lần {self.done}: mất cá.")
+        if self.lost_row >= 8:
+            raise Stop("8 lần liền không câu được con nào, xem lại giúp mình.")
+        if self.lost_row == 4:   # có khi máy vừa chậm hẳn đi: đo lại độ trễ từ đầu
+            self.lags = []
 
     def hooked(self):
         """Đã thả cần được: trừ số cần."""
         if self.open:
             return
-        self.open, self.void = True, 0
-        if self.now:
-            self.rods, self.shown = (n if n is None else max(0, n - self.now) for n in (self.rods, self.shown))
+        self.open, self.paged, self.void = True, False, 0
+        self.rods, self.shown = (max(0, n - self.now) if n is not None and self.now else None for n in (self.rods, self.shown))
+
+    def unveil(self, img):
+        """Lời nhắc nhận quà cứ che hệ số nhân: nhận quà thì nó mới tắt. True nếu lần nhìn tới sẽ đi nhận."""
+        if self.claim or not has_gift(img):
+            return False
+        self.log("Lời nhắc nhận quà che mất hệ số nhân, tool nhận quà cho nó tắt.")
+        self.claim, self.gift_at = True, 0
+        return True
 
     def arrived(self, img):
         """Đọc tên màn hình cho chắc đang ở Cuộc Thi Câu Cá, sự kiện khác cũng có thể có nút tròn xanh."""
@@ -305,7 +345,7 @@ class Fisher:
     def multiplier(self, img):
         """Hệ số nhân đang đặt trong game, None nếu bị che hoặc đọc chưa chắc."""
         n = self.number(img[BUBBLE])
-        return n if n and re.fullmatch("[125]0*|250?", str(n)) else None
+        return n if n and re.fullmatch("[1235]0*|250?", str(n)) else None
 
     def set_times(self, want):
         """Bấm hệ số nhân cho tới số cần dùng. Game không có số đó thì lấy số lớn nhất nhỏ hơn nó."""
@@ -315,7 +355,8 @@ class Fisher:
             if button(img) != "xanh":
                 return
             now = self.multiplier(img)
-            if now is None and share(img[BUBBLE], (10, 150, 180), (30, 255, 255)) < 0.25:   # có lời nhắc đang che
+            if now is None and max(share(img[BUBBLE], (10, 150, 180), (30, 255, 255)),   # từ x200 thì màu tím
+                                   share(img[BUBBLE], (125, 90, 130), (165, 255, 255))) < 0.25:   # có lời nhắc đang che
                 hidden += 1
                 self.wait(0.5)
                 continue
@@ -326,6 +367,8 @@ class Fisher:
                 return self.log(f"Hệ số nhân x{now}" + (f", còn {self.rods} cần." if self.rods else "."))
             seen.append(now)
             self.go(TIMES)
+        if hidden >= 12 and self.unveil(img):
+            return
         if hidden < 12 or share(img[BUBBLE], (0, 0, 235), (180, 30, 255)) > 0.4:
             raise Stop("không đọc được hệ số nhân, bạn mở ô Phần thưởng nhận quà rồi chạy lại giúp mình.")
         self.now = 1   # game chưa cho nhân: mỗi lần câu tốn 1 cần
@@ -333,21 +376,26 @@ class Fisher:
     # ---- kéo cá ----
     def pull(self, img):
         if bar(img):
-            self.reel()
+            self.reel(img)
         elif biting(img):
             self.device.tap(*CAST)
             self.wait(0.35)   # chờ bảng "Kéo cần đi!" tắt hẳn, bấm thừa vào lúc thanh vừa hiện là bị trừ giây
         else:
             self.wait(0.05)
 
-    def reel(self):
+    def watch(self, img):
+        """Chụp lại thanh kéo cá. Trả về (ảnh, nó được chụp vào lúc nào): đâu đó giữa lúc hỏi và lúc nhận."""
+        asked = time.perf_counter()
+        img = self.device.rows(img, BAR)
+        return img, (asked + time.perf_counter()) / 2
+
+    def reel(self, img):
         """Canh con trượt tới giữa vùng vàng thì bấm, tới khi thanh biến mất."""
         path, zone, clear, old = [], None, False, None   # old: vùng vàng của cú bấm trước mà bấm xong không thấy gì đổi
         last = start = now = time.perf_counter()
         while now - last < 0.8 and now - start < STUCK:
             self.check()
-            img = self.device.screenshot()
-            now = time.perf_counter()
+            img, now = self.watch(img)
             if dark(img):
                 break
             at = bar(img) if button(img) == "tím" else None
@@ -360,11 +408,11 @@ class Fisher:
                 lo, hi = min(lo, zone[0]), max(hi, zone[1])
             zone, clear = (lo, hi), clear or min(abs(x - lo), abs(x - hi)) > 35
             path = path[-20:] + [(now, x)]
-            left = self.due(path, lo, hi) if clear else None
+            left = self.due(path, lo, hi, time.perf_counter() - now) if clear else None
             if left is not None and left < 1.3 * (now - path[-2][0]):   # tới lượt chụp sau là lỡ mất
                 time.sleep(left)
                 self.judge(old, zone)
-                old = None if self.press(lo, hi) else zone
+                old = None if self.press(img, lo, hi) else zone
                 path, zone, clear = [], None, False
             else:
                 time.sleep(0.005)
@@ -377,12 +425,15 @@ class Fisher:
             self.misses, self.hits = self.misses + missed, self.hits + (not missed)
 
     def lag(self):
-        """Độ trễ của cú bấm, theo các lần gần đây. Nghiêng về số nhỏ vì máy khựng chỉ làm trễ thêm chứ không sớm hơn."""
-        last = sorted(([LAG] * 2 + self.lags)[-9:])
+        """Độ trễ của cú bấm, theo các lần gần đây. Mới câu thì theo lệnh bấm chạy mất bao lâu lúc thả cần.
+        Nghiêng về số nhỏ vì máy khựng chỉ làm trễ thêm chứ không sớm hơn."""
+        call = sorted(self.calls)[(len(self.calls) - 1) // 2] if self.calls else LAG
+        last = sorted(([call] * 2 + self.lags)[-9:])
         return last[len(last) * 2 // 5]
 
-    def due(self, path, lo, hi):
+    def due(self, path, lo, hi, age=0.0):
         """Bao lâu nữa thì bấm để con trượt rơi vào khoảng giữa vùng vàng, None nếu chưa rõ nó đang chạy thế nào.
+        age: ảnh cuối trong path chụp cách đây bao lâu.
 
         Coi một vòng qua lại như đường thẳng dài gấp đôi thanh. Nhắm hơi sớm, vì máy khựng thì con trượt chỉ có trôi quá.
         """
@@ -391,35 +442,42 @@ class Fisher:
             return None
         loop, part = 2 * (RIGHT - LEFT), (hi - lo) * AIM
         x = path[-1][1] - LEFT
-        x = (x if v > 0 else loop - x) + abs(v) * self.lag()
+        x = (x if v > 0 else loop - x) + abs(v) * (self.lag() + age)
         gaps = [(mid - part - x) % loop for mid in ((lo + hi) / 2 - LEFT, loop - (lo + hi) / 2 + LEFT)]
         return 0 if max(gaps) > loop - 2 * part else min(gaps) / abs(v)
 
-    def press(self, lo, hi):
+    def press(self, img, lo, hi):
         """Bấm rồi đo xem bao lâu thì thanh lóa sáng hoặc vùng vàng nhảy chỗ: đâu đó giữa hai lần chụp trước và sau lúc đổi.
+        Vừa bấm vừa chụp, vì máy chậm thì lệnh bấm chạy cả phần ba giây.
 
-        Trả về True nếu thấy đổi, tức là trúng.
+        Trả về True nếu thấy đổi, tức là trúng. Lệnh chạy xong đã lâu mà không thấy gì đổi là trượt.
         """
         sent = before = time.perf_counter()
-        self.device.hit(*CAST)
-        while before - sent < 0.8:
-            at = bar(self.device.screenshot())
-            now = time.perf_counter()
+        tap, end = self.device.hit(*CAST), None
+        while before - sent < 1.5 and (end is None or before - end < 0.4):
+            img, now = self.watch(img)
+            at = bar(img)
             if not at or at[1] < lo - 8 or at[2] > hi + 8:
                 self.lags.append((before + now) / 2 - sent)
                 self.hits += 1
                 return True
+            if end is None and tap.poll() is not None:
+                end = now
             before = now
             time.sleep(0.005)
+        if end:   # trượt thì cũng biết thêm lệnh bấm trên máy này chạy mất bao lâu
+            self.calls = self.calls[-4:] + [end - sent]
         return False
 
     # ---- kết quả ----
     def result(self, img):
         """Màn hình bị tối: màn kết quả thì đọc, ghi nhật ký rồi đóng lại, bảng lạ thì đóng lại."""
-        end = time.perf_counter() + (2.5 if self.open else 0)
+        self.paged = True
+        begin, wait = time.perf_counter(), 2.5 if self.open else 0
         while True:
             name, kg, kind, color = self.read(img)
-            if color and kg and kind is not None or time.perf_counter() >= end:
+            lasted = time.perf_counter() - begin
+            if color and kg and kind is not None or lasted >= wait or color == "xanh" and not name and lasted > 1:   # quà thì không có cân nặng
                 break
             self.wait(0.25)   # chữ chưa hiện đủ
             img = self.device.screenshot()
@@ -538,14 +596,36 @@ class Fisher:
         return CLOSE
 
     def entrance(self, img):
-        """Ô sự kiện câu cá ở cột bên phải màn Pinball: có bong bóng ghi số cần ở góc trên bên phải."""
-        words = self.reader.read(img[180:900, 700:900])
-        spots = [int(w.y) + 236 for w in words if w.x > 140 and re.fullmatch(r"\d[\d.,]*[KkMm]?", w.text.strip())]
+        """Ô sự kiện câu cá ở cột bên phải màn Pinball: tìm hình con cá, không thấy thì tìm bong bóng ghi số cần ở góc trên bên phải."""
+        _, score, _, (_, y) = max((cv2.minMaxLoc(cv2.matchTemplate(img[180:1200, 700:900], tile, cv2.TM_CCOEFF_NORMED)) for tile in TILES),
+                                  key=lambda found: found[1])
+        if score > 0.7:
+            spots = [y + 250]
+            words = self.reader.read(img[y + 190:y + 340, 700:900])
+            if find(words, "Lập Đội|Team Up") and self.early(words):
+                return None
+        else:
+            words = self.reader.read(img[180:900, 700:900])
+            spots = [int(w.y) + 236 for w in words if w.x > 140 and re.fullmatch(r"\d[\d.,]*[KkMm]?", w.text.strip())]
         spots = [y for y in spots if all(abs(y - t) > 60 for t in self.tried)]
         self.looked += 1
         if spots:
             self.tried.append(spots[0])
             return 818, spots[0]
         if self.looked > 6:
-            raise Stop("chưa thấy sự kiện Cuộc Thi Câu Cá ở màn Pinball. Bạn mở sự kiện lên rồi bấm Bắt đầu.")
+            raise Stop("chưa vào được Cuộc Thi Câu Cá. Bạn mở sự kiện lên, game đòi lập đội thì lập đội trước, rồi bấm Bắt đầu.")
         return None
+
+    def early(self, words):
+        """Ô sự kiện còn ghi "Lập Đội" và đếm ngược: chờ tới lúc mở. False là tới giờ rồi mà nó vẫn ghi vậy, cứ vào xem."""
+        now = time.perf_counter()
+        left = next((w.text.strip() for w in words if re.fullmatch(r"(\d+:)?\d+:\d\d", w.text.strip())), None)
+        if left and (not self.opens or now < self.opens - 120):   # sát giờ thì thôi đọc lại, kẻo nhầm với đồng hồ đếm tới lúc sự kiện hết
+            if not self.opens:
+                self.log(f"Sự kiện câu cá còn {left} nữa mới mở. Bạn cứ để đó, tới giờ tool tự vào câu.")
+            self.opens = now + 30 + sum(int(n) * 60 ** i for i, n in enumerate(reversed(left.split(":"))))
+        if now > self.opens:
+            return False
+        self.wait(20)
+        self.seen = self.acted = time.perf_counter()
+        return True

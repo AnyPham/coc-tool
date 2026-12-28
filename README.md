@@ -55,7 +55,7 @@ Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game
 
 **Tìm cổ vật.** Tự đi săn cổ vật, được món phá kỷ lục thì rút lui để giữ. Trước khi bấm Bắt đầu, bạn mở sẵn màn **Phiêu Lưu Cổ Vật** và tắt công tắc **Chỉ xem, không bấm**.
 
-**Câu cá.** Tự thả cần và kéo cá khi có sự kiện Cuộc Thi Câu Cá. Tool này mới thử bằng ảnh và video, chưa câu thật.
+**Câu cá.** Bấm **Bắt đầu** là tool tự vào Cuộc Thi Câu Cá, thả cần, canh vùng vàng và kéo cá tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ rồi vào. Hệ số nhân bạn đặt trong game sao thì tool câu vậy: x10 thì mỗi lần câu tốn 10 cần và điểm nhân 10. Tool này mới thử bằng ảnh và video, chưa câu thật, nên mấy con đầu bạn ngó giúp.
 
 Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, lần sau gặp lại là qua ngay. Tool không bấm nút nào có giá tiền.
 

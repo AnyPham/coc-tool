@@ -70,12 +70,12 @@ TOOLS = [
           ("tries", "Mỗi ải đánh tối đa (trận)", 300, 1, 999)],
          [("relearn", "Ghi nhớ lại thẻ thú (khi có thú mới)", False),
           ("rally", "Chạy song song: canh tổng tiến công, trận đánh chạy ngầm", False)]),
-    Tool("Câu cá", "Khi có sự kiện Cuộc Thi Câu Cá, bấm Bắt đầu là tool tự vào thả cần, canh vùng vàng và kéo. "
-                   "Để x1 thì được bốc nhiều cá nhất, dễ ra con nặng nhất.", fishing,
+    Tool("Câu cá", "Bấm Bắt đầu là tool tự vào Cuộc Thi Câu Cá, câu tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ. "
+                   "Hệ số nhân 10 thì mỗi lần câu tốn 10 cần và điểm nhân 10.", fishing,
          [("casts", "Số lần câu (0 = tới khi hết cần)", 0, 0, 99999),
-          ("times", "Hệ số nhân (số lớn thì nhanh hơn nhưng ít cá hơn)", 1, 1, 500),
+          ("times", "Hệ số nhân (0 = để như trong game)", 0, 0, 500),
           ("keep", "Giữ lại ít nhất (cần câu)", 0, 0, 99999)],
-         [("claim", "Tự nhận quà ở các mốc để có cần tốt hơn", True)]),
+         [("claim", "Tự nhận quà ở các mốc, có cần câu tốt hơn", False)]),
     Tool("Tổng tiến công", "Đứng ở màn chính canh loa báo, có người mở tổng tiến công là tự vào xin tham gia. "
                            "Muốn vừa đánh ải vừa canh thì bật công tắc ở tool Chạy ải.", rallies),
 ]

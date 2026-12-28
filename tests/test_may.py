@@ -2,8 +2,10 @@
 import ctypes
 import gzip
 import json
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -43,6 +45,66 @@ def test_khong_chup_thang_duoc_thi_dung_screencap(fault, monkeypatch, tmp_path):
     d = device.Device("emulator-5554", adb=str(tmp_path / "adb.exe"))
     d._run = lambda *args: b"mCurrentRotation=ROTATION_0" if "dumpsys" in args[1] else gzip.compress(raw, 1)
     assert (d.screenshot() == UP).all()
+
+
+BAR = slice(1040, 1091)
+
+
+@pytest.mark.parametrize("cut", [True, False], ids=["cắt được", "Android 7 không cắt được"])
+def test_chi_chup_may_hang_can_canh(cut, monkeypatch, tmp_path):
+    """Máy không chụp thẳng được: canh thanh kéo cá thì chỉ lấy mấy hàng có thanh, còn lại giữ của ảnh cũ."""
+    def make(*_):
+        raise OSError("không tìm thấy")
+    now = np.random.default_rng(2).integers(0, 255, UP.shape, np.uint8)
+    raw = np.array([900, 1600, 1, 0], np.uint32).tobytes() + cv2.cvtColor(now, cv2.COLOR_BGR2RGBA).tobytes()
+    sent = []
+
+    def run(*args, **k):
+        sent.append(args[-1])
+        tail, head = (re.search(rf"{name} -c \+?(\d+)", args[-1]) for name in ("tail", "head"))
+        if tail:
+            return raw[int(tail[1]) - 1:][:int(head[1])] if cut else b""
+        return gzip.compress(raw, 1)
+    monkeypatch.setattr(device, "Grabber", make)
+    d = device.Device("emulator-5554", adb=str(tmp_path / "adb.exe"))
+    d._run = run
+    assert (d.screenshot() == now).all()
+    sent.clear()
+    img = d.rows(UP, BAR)
+    assert (img[BAR] == now[BAR]).all() and (img[0] == (UP if cut else now)[0]).all() and len(sent) == 2 - cut
+    assert (UP == np.random.default_rng(1).integers(0, 255, UP.shape, np.uint8)).all()   # ảnh cũ không bị sửa
+    sent.clear()
+    assert (d.rows(UP, BAR)[BAR] == now[BAR]).all() and len(sent) == 1   # không cắt được thì lần sau chụp cả màn luôn
+
+
+def test_canh_ca_thi_khong_do_lai_cach_chup(monkeypatch, tmp_path):
+    """Cứ 10 giây tool dò lại cách chụp một lần, mất cả giây: đang canh thanh thì để sau."""
+    made = []
+
+    def make(*_):
+        made.append(1)
+        raise OSError("không tìm thấy")
+    monkeypatch.setattr(device, "Grabber", make)
+    d = device.Device("emulator-5554", adb=str(tmp_path / "adb.exe"))
+    d._screencap = lambda: UP
+    d.screenshot()
+    d.recheck = 0
+    d.rows(UP, BAR)
+    assert len(made) == 1
+    d.recheck = 0
+    d.screenshot()
+    assert len(made) == 2
+
+
+def test_bam_canh_ca_khong_cho_lenh_chay_xong(tmp_path):
+    """Android 9 mất cả phần ba giây một cú bấm, chờ nó thì không đo được bấm xong bao lâu mới trúng."""
+    slow = tmp_path / "adb.bat"
+    slow.write_text("@echo %* > \"%~dp0sent.txt\"\n@ping -n 3 127.0.0.1 > nul\n", "ascii")
+    begin = time.perf_counter()
+    tap = device.Device("emulator-5554", adb=str(slow)).hit(452.4, 1315)
+    assert tap.poll() is None and time.perf_counter() - begin < 1
+    assert tap.wait(20) == 0 and time.perf_counter() - begin > 1
+    assert (tmp_path / "sent.txt").read_text("ascii").split() == "-s emulator-5554 shell input tap 452 1315".split()
 
 
 def android(monkeypatch, frame, answer, real):

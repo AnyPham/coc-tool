@@ -106,7 +106,7 @@ def test_khong_phai_man_ket_qua(reader):
 
 # ---- câu ----
 def test_cau_het_can(play):
-    lake, f, log = play(rods=8, times=20, seed=3, mix={"xanh": 3, "quà": 1, "tím": 3, "vàng": 1})
+    lake, f, log = play(dict(times=1), rods=8, times=20, seed=3, mix={"xanh": 3, "quà": 1, "tím": 3, "vàng": 1})
     assert lake.rods == 0 and lake.casts == [1] * 8   # hồ đang để x20, tool tự hạ về x1
     assert log[-2] == "Dừng: hết cần câu." and clean(lake)
     assert f.done == 8 and f.lost == 0 and f.misses == 0 and f.hits == lake.tally["trúng"]
@@ -120,12 +120,51 @@ def test_cau_het_can(play):
 def test_keo_ca_hiem(play, kind):
     lake, f, _ = play(rods=2, mix={kind: 1}, seed=5)
     assert [k for k, p in lake.catch if p] == [kind] * 2 and clean(lake)
-    assert f.hits == 2 * ho_gia.ROUNDS[kind] and f.catch[kind] == 2
+    assert f.hits == lake.tally["trúng"] >= 2 * ho_gia.ROUNDS[kind][0] and f.catch[kind] == 2
+
+
+def test_de_he_so_nhan_nhu_trong_game(play):
+    """Mặc định: câu tới hết cần, không đụng vào hệ số nhân bạn đặt trong game, gần hết mới tự hạ cho vừa số cần."""
+    lake, _, log = play(rods=58, times=20, mix={"xanh": 1})
+    assert lake.casts == [20, 20, 10, 5, 3] and lake.rods == 0 and clean(lake)
+    assert "Hệ số nhân x20, còn 58 cần." in log and log[-2] == "Dừng: hết cần câu."
+
+
+def test_bang_ca_nho_tu_dong_truoc_khi_doc_kip(play):
+    """Máy yếu đọc chữ chậm: bảng cá nhỏ đóng mất rồi thì vẫn là câu được, không phải mất cá."""
+    lake, f, log = play(rods=12, mix={"xanh": 3, "quà": 1}, brief=0.6)
+    assert lake.rods == 0 and f.done == 12 and not f.lost and clean(lake), log
+    assert f.catch["chưa kịp đọc"]
+
+
+def test_mang_dung_mot_luc_roi_cau_tiep(play):
+    lake, f, log = play(rods=5, mix={"xanh": 1}, stall=((10, 55),))
+    assert lake.tally["mạng đứng"] and lake.rods == 0 and f.done == 5 and clean(lake), log
+
+
+def test_khong_du_can_thi_nut_xam(play):
+    lake, f, log = play(rods=24, times=20, mix={"xanh": 1}, dull=True)
+    assert lake.casts == [20, 1, 1, 1, 1] and lake.rods == 0 and f.done == 5 and clean(lake), (lake.casts, log)
+    lake, f, log = play(rods=0, times=5, dull=True)
+    assert not lake.casts and log[-2] == "Dừng: hết cần câu."
+
+
+def test_cho_ca_ma_van_hien_so_can(play):
+    lake, f, log = play(rods=4, mix={"xanh": 1, "tím": 1}, label=True)
+    assert lake.rods == 0 and f.done == 4 and not f.lost and clean(lake), log
+
+
+def test_loi_nhac_che_he_so_nhan_thi_nhan_qua(play):
+    """Đặt hệ số nhân mà lời nhắc "Bạn có thể nhận được Cần Câu Cá tốt hơn!" che mất số đó: nhận quà thì nó mới tắt."""
+    lake, _, log = play(dict(times=1), rods=3, times=20, gift=True, remind=True, mix={"xanh": 1})
+    assert lake.tally["nhận quà"] == 1 and lake.casts == [1, 1, 1] and clean(lake), log
+    lake, _, log = play(rods=40, times=20, gift=True, remind=True, mix={"xanh": 1})   # để như trong game thì khỏi cần đọc
+    assert not lake.tally["nhận quà"] and lake.casts == [20, 20] and clean(lake), log
 
 
 def test_he_so_nhan_tu_giam_khi_gan_het(play):
     lake, _, _ = play(dict(times=10), rods=27, mix={"xanh": 1})
-    assert lake.casts == [10, 10, 5, 1, 1] and lake.rods == 0 and clean(lake)
+    assert lake.casts == [10, 10, 5, 2] and lake.rods == 0 and clean(lake)
 
 
 def test_he_so_game_khong_co_thi_lay_so_nho_hon(play):
@@ -141,9 +180,9 @@ def test_giu_lai_va_so_lan(play):
 
 
 def test_nhan_qua_moc(play):
-    lake, _, _ = play(rods=6, gift_every=2, mix={"xanh": 1})
+    lake, _, _ = play(dict(claim=True), rods=6, gift_every=2, mix={"xanh": 1})
     assert lake.tally["nhận quà"] == 3 and lake.rods == 0 and clean(lake)
-    lake, _, _ = play(dict(claim=False), rods=4, gift_every=2, mix={"xanh": 1})
+    lake, _, _ = play(rods=4, gift_every=2, mix={"xanh": 1})   # không bật thì chỉ câu
     assert lake.tally["nhận quà"] == 0 and lake.rods == 0
 
 
@@ -159,9 +198,38 @@ def test_tu_tim_duong_vao(clock, reader, start):
 
 
 # ---- chuyện lạ ----
+def test_su_kien_chua_mo_thi_cho(play):
+    """Màn chính thật chiều 28/12: ô câu cá ghi "Lập Đội" và đếm ngược. Bấm Bắt đầu sớm thì tool chờ, tới giờ tự vào câu."""
+    lake, f, log = play(rods=3, phase="chính", early=400, mix={"xanh": 1})
+    assert "Sự kiện câu cá còn 15:11:19 nữa mới mở. Bạn cứ để đó, tới giờ tool tự vào câu." in log
+    assert not lake.tally["vào sớm"] and not lake.tally["mở game"] and lake.casts == [1, 1, 1] and clean(lake), log
+
+
+def test_toi_gio_ma_o_su_kien_van_ghi_lap_doi(reader, clock):
+    """Hết giờ đếm ngược mà ô vẫn ghi "Lập Đội" (chưa có đội chẳng hạn): vào xem chứ không chờ hoài."""
+    f, log = fish.Fisher(None, reader), []
+    f.log = log.append
+    near = lambda text: [fish.Word("Lập Đội", 90, 30), fish.Word(text, 90, 80)]
+    assert f.early(near("01:02:03")) and f.opens - clock.t == pytest.approx(3723 + 30 - 20)
+    assert f.early(near("59:00")) and f.opens - clock.t == pytest.approx(3540 + 30 - 20) and len(log) == 1
+    clock.t = f.opens - 60
+    assert f.early(near("71:59:59")) and f.opens - clock.t == pytest.approx(40)   # đồng hồ mới là lúc sự kiện hết
+    clock.t += 41
+    assert not f.early(near("71:59:00"))
+    assert not fish.Fisher(None, reader).early(near("Kết thúc"))   # không đọc ra giờ thì cứ vào xem
+
+
+@pytest.mark.parametrize("name, y", [("pinball", 668), ("pinball-2", 512)])
+def test_tim_o_su_kien(reader, monkeypatch, name, y):
+    f = fish.Fisher(None, reader)
+    assert f.entrance(real(name)) == (818, y) and f.entrance(real(name)) is None   # mở nhầm rồi thì không mở lại
+    monkeypatch.setattr(fish, "TILES", [np.random.default_rng(1).integers(0, 255, (40, 50, 3), np.uint8)])   # hồ mới, hình con cá khác
+    assert abs(fish.Fisher(None, reader).entrance(real(name))[1] - y) < 25
+
+
 def test_chua_co_su_kien(play):
     lake, _, log = play(phase="pinball", tile=False)
-    assert "chưa thấy sự kiện" in log[-2] and not lake.casts
+    assert "chưa vào được Cuộc Thi Câu Cá" in log[-2] and not lake.casts
 
 
 @pytest.mark.parametrize("empty", ["im", "bảng"])
@@ -277,15 +345,17 @@ def test_bam_dung_la_dung_ngay(play, clock, reader):
 def test_mat_ca_lien_tuc_thi_dung(play, monkeypatch):
     monkeypatch.setattr(fish, "bar", lambda img: None)   # game đổi hình thanh kéo, tool không nhận ra
     lake, _, log = play(rods=9, mix={"tím": 1})
-    assert "5 lần liền" in log[-2] and lake.rods == 4
+    assert "8 lần liền" in log[-2] and lake.rods == 1
 
 
 # ---- canh giờ ----
 RARE = {"tím": 30, "vàng": 15, "đỏ": 5}
 
 
-@pytest.mark.parametrize("machine,least", [({}, 1), (dict(lag=(0.15, 0.03)), 0.99), (dict(lag=(0.3, 0.05)), 0.97), (dict(frame=0.1), 0.99),
-                                           (dict(spike=0.1), 0.95), (dict(deaf=0.03), 0.99), (dict(speed=444), 0.99), (dict(speed=200), 0.99)])
+@pytest.mark.parametrize("machine,least", [
+    ({}, 1), (dict(lag=(0.2, 0.02)), 0.99), (dict(lag=(0.4, 0.05)), 0.97), (dict(frame=0.12, age=0.06, lag=(0.25, 0.03)), 0.98),
+    (dict(spike=0.1), 0.95), (dict(deaf=0.03), 0.99), (dict(speed=444), 0.99), (dict(speed=200), 0.99)],
+    ids=["LDPlayer 14", "Android 9", "Android 9 máy yếu", "không chụp thẳng được", "hay khựng", "nuốt cú bấm", "chạy nhanh", "chạy chậm"])
 def test_canh_vung_vang(clock, monkeypatch, machine, least):
     ho_gia.eyes_off(monkeypatch)
     hits = misses = lost = 0
@@ -295,7 +365,7 @@ def test_canh_vung_vang(clock, monkeypatch, machine, least):
         f.run()
         hits, misses, lost = hits + lake.tally["trúng"], misses + lake.tally["trượt"], lost + lake.tally["mất cá"]
         assert lake.rods == 0 and f.done == len(lake.casts) == 100
-    assert lost <= (least < 0.98) and hits / (hits + misses) >= least, (hits, misses, lost)   # máy trễ 0,3 giây thì cho mất 1 trên 400 con
+    assert lost <= 2 * (least < 0.96) and hits / (hits + misses) >= least, (hits, misses, lost)   # máy hay khựng thì cho mất 2 trên 400 con
 
 
 def test_con_truot_dung_yen_thi_khong_bam():

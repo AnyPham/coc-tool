@@ -329,6 +329,7 @@ class Device:
         self.adb = adb or find_adb()
         self.grabber, self.recheck = None, 0
         self.views, self.tried = {}, 0   # cách xoay ảnh chụp thẳng đã dò được; dò hụt mấy lần rồi
+        self.head = 0   # đầu tệp ảnh thô của máy này dài mấy byte, 0 là chưa biết, None là máy không cắt được ảnh
         self.last, self.moved, self.calm = None, 0, 5   # ảnh chụp thẳng vừa rồi, lần cuối nó đổi, đứng im mấy giây thì phải ngờ
 
     @staticmethod
@@ -431,6 +432,23 @@ class Device:
         img = self._grab()
         return self._screencap() if img is None or self._frozen(img) else img
 
+    def rows(self, img, part):
+        """Ảnh img với mấy hàng part vừa chụp lại, để canh thứ chạy nhanh. Máy chụp thẳng được thì chụp cả màn,
+        không thì chỉ lấy đúng mấy hàng đó, nhanh gấp ba."""
+        self.recheck = max(self.recheck, time.time() + 1)   # đang canh thì khoan dò lại cách chụp, kẻo khựng
+        fresh = self._grab()
+        if fresh is not None and not self._frozen(fresh):
+            return fresh
+        if self.head:
+            wide, count = 4 * img.shape[1], part.stop - part.start
+            data = self._run("exec-out", f"screencap | tail -c +{self.head + part.start * wide + 1} | head -c {count * wide}")
+            if len(data) == count * wide:
+                fresh = img.copy()
+                fresh[part] = cv2.cvtColor(np.frombuffer(data, np.uint8).reshape(count, -1, 4), cv2.COLOR_RGBA2BGR)
+                return fresh
+            self.head = None
+        return self._screencap()
+
     def _frozen(self, img):
         """Ảnh chụp thẳng đứng im dù game vẫn chạy: có thể vì cửa sổ giả lập bị thu nhỏ nên thôi vẽ. Khi đó chụp bằng lệnh của Android.
         Hình trong game gần như lúc nào cũng động, nên im lâu mới so một lần, mỗi lần thấy không sao thì chờ lâu gấp đôi."""
@@ -457,6 +475,7 @@ class Device:
             w, h, kind = (int(v) for v in np.frombuffer(data[:12], np.uint32))
             head = len(data) - w * h * 4
             if kind == 1 and head in (12, 16):
+                self.head = None if self.head is None else head
                 return cv2.cvtColor(np.frombuffer(data, np.uint8, offset=head).reshape(h, w, 4), cv2.COLOR_RGBA2BGR)
         data = self._run("exec-out", "screencap", "-p")
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
@@ -502,5 +521,7 @@ class Device:
         self.shell([f"input tap {int(x)} {int(y)}"])
 
     def hit(self, x, y):
-        """Bấm ngay, khỏi hỏi app nào đang mở: lúc canh kéo cá, trễ một chút là trượt, mà ảnh vừa nhìn đã cho biết đang ở trong game."""
-        self._run("shell", "input", "tap", str(int(x)), str(int(y)))
+        """Bấm ngay, khỏi hỏi app nào đang mở: lúc canh kéo cá, trễ một chút là trượt, mà ảnh vừa nhìn đã cho biết đang ở trong game.
+        Không chờ lệnh chạy xong, vì Android 9 mất 0,2 đến 0,4 giây một cú bấm: trả về lệnh đang chạy."""
+        return subprocess.Popen([self.adb, "-s", self.serial, "shell", "input", "tap", str(int(x)), str(int(y))], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)

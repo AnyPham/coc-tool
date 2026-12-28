@@ -12,9 +12,9 @@ from coc import climb, fish
 from coc.device import DeviceError
 
 REAL = Path(__file__).parent / "anh-that"
-ROUNDS = {"xanh": 0, "quà": 0, "tím": 2, "vàng": 4, "đỏ": 6}   # số lần phải bấm trúng
-WIDTHS = [190, 141, 141, 93, 80, 70]                           # vùng vàng hẹp dần
-STEPS = [1, 5, 10, 20, 50, 100, 200, 500]
+ROUNDS = {"xanh": (0, 1), "quà": (0, 0), "tím": (2, 4), "vàng": (4, 6), "đỏ": (5, 8)}   # số lần phải bấm trúng: con càng nặng càng nhiều
+WIDTHS = [190, 141, 141, 93, 80, 70, 62, 55]    # vùng vàng hẹp dần, hai số cuối là đoán vì chưa có hình
+STEPS = [1, 2, 3, 5, 10, 20, 50, 100, 200]
 MIX = {"xanh": 45, "quà": 12, "tím": 30, "vàng": 11, "đỏ": 2}
 PAGES = {"xanh": [("xanh", ""), ("nhan-ngay", ""), ("ky-luc-doi", "đội")], "quà": [("qua", "")], "tím": [("ky-luc-ca-nhan", "cá nhân")],
          "vàng": [("vang", ""), ("ky-luc-may-chu", "máy chủ")], "đỏ": [("do", "máy chủ")]}
@@ -61,7 +61,7 @@ def idle(rods, times, gift=False):
     strip[:, left + 52 + body.shape[1]:left + 52 + body.shape[1] + 33] = tail
     strip[:, left:left + 52] = icon[:, :52]
     bubble = img[fish.BUBBLE]
-    row = np.hstack([digit(1, "x0125".index(c)) for c in f"x{times}"])
+    row = np.hstack([digit(1, "x0125".index(c)) if c in "x0125" else digit(0, int(c)) for c in f"x{times}"])
     k = min(1, 64 / row.shape[1])
     row = cv2.resize(row, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
     bubble[2:50, 4:72] = bubble[25:26, 69:70]
@@ -115,6 +115,18 @@ class Clock:
         self.t += seconds
 
 
+class Sent:
+    """Lệnh bấm đang chạy trên máy, dùng như subprocess.Popen."""
+    def __init__(self, clock, end):
+        self.c, self.end = clock, end
+
+    def poll(self):
+        return 0 if self.c.t >= self.end else None
+
+    def wait(self, timeout=None):
+        self.c.t = max(self.c.t, self.end)
+
+
 class View:
     """Trạng thái đọc thẳng, khỏi vẽ ảnh, để thử hàng nghìn con cho nhanh."""
     shape = (1600, 900, 3)
@@ -122,16 +134,24 @@ class View:
     def __init__(self, **kw):
         self.__dict__.update(dict(button=None, biting=False, bar=None, dark=False, page=None, rods=None, times=None), **kw)
 
+    def __getitem__(self, part):
+        return self   # cắt chỗ nào cũng là cả trạng thái
+
 
 class Lake:
-    def __init__(self, clock, seed=1, rods=10, times=1, phase="rảnh", drawn=True, mix=MIX, lag=(0.045, 0.01), call=0.064, spike=0.0,
-                 long=0.4, frame=0.018, age=0.012, speed=296, deaf=0.0, gift_every=0, empty="im", errors=(), tile=True, flash=True):
+    def __init__(self, clock, seed=1, rods=10, times=1, phase="rảnh", drawn=True, mix=MIX, lag=(0.045, 0.01), spike=0.0,
+                 long=0.4, frame=0.018, age=0.009, speed=296, deaf=0.0, gift_every=0, empty="im", errors=(), tile=True, brief=2.0, stall=(),
+                 gift=False, remind=False, dull=False, early=0, label=False):
         self.c, self.rng, self.drawn, self.mix = clock, random.Random(seed), drawn, mix
         self.rods, self.times, self.steps = rods, times, STEPS
-        self.lag, self.call, self.spike, self.long, self.frame, self.age, self.speed = lag, call, spike, long, frame, age, speed
-        self.deaf, self.gift_every, self.empty, self.errors, self.tile, self.flash = deaf, gift_every, empty, set(errors), tile, flash
+        self.lag, self.spike, self.long, self.frame, self.age, self.speed = lag, spike, long, frame, age, speed
+        self.deaf, self.gift_every, self.empty, self.errors, self.tile = deaf, gift_every, empty, set(errors), tile
+        self.brief, self.stall = brief, stall   # bảng cá nhỏ hiện mấy giây rồi tự đóng; mạng đứng từ giây nào tới giây nào
         self.t, self.queue, self.shots, self.used = clock.t, [], 0, 0
-        self.gift, self.next_step, self.running = False, None, True
+        self.gift, self.running = gift, True
+        self.label = label             # lúc chờ cá vẫn hiện số cần, phòng khi bản game mới đổi như vậy
+        self.early = clock.t + early   # tới lúc này sự kiện mới mở, trước đó ô sự kiện ghi "Lập Đội"
+        self.remind, self.dull = remind, dull   # có lời nhắc nhận quà che hệ số nhân; không đủ cần cho hệ số nhân thì nút xám
         self.catch, self.tally, self.casts = [], Counter(), []   # cá thật sự câu được, chuyện đã xảy ra, hệ số nhân từng lần thả
         self.go(phase)
 
@@ -151,12 +171,25 @@ class Lake:
         self.live(self.c.t - self.age)
         return self.draw() if self.drawn else self.view()
 
-    def tap(self, x, y):
+    def rows(self, img, part):
+        return self.screenshot()
+
+    def hit(self, x, y):
         late = max(0.015, self.rng.gauss(*self.lag)) + (self.rng.uniform(0.1, self.long) if self.rng.random() < self.spike else 0)
         if self.rng.random() >= self.deaf:   # deaf: tỷ lệ cú bấm bị game nuốt mất
             self.queue.append((self.c.t + late, x, y))
-        self.c.t += self.call
-    hit = tap
+        end = self.c.t + late + 0.02   # lệnh chỉ xong sau khi game nhận được cú bấm
+        self.c.t += 0.004
+        return Sent(self.c, end)
+
+    def tap(self, x, y):
+        self.shell([])
+        self.hit(x, y).wait()
+
+    def shell(self, steps):
+        self.c.t += 0.06
+        if self.phase == "app khác":
+            raise DeviceError("đang mở app khác, không phải game.")
 
     def front(self):
         self.c.t += 0.1
@@ -210,14 +243,15 @@ class Lake:
             self.catch.append((self.kind, self.page))
             if self.gift_every and len(self.casts) % self.gift_every == 0:
                 self.gift = True
-            self.go("kết quả")
+            self.go("kết quả", self.brief if self.page in ("xanh", "qua") else inf)
         elif p == "tắt bảng":
             self.go("nạp", 6)
         else:
-            self.go({"tan": "rảnh", "vào": "rảnh", "nạp": "chính"}[p])
+            self.go({"tan": "rảnh", "vào": "rảnh", "nạp": "chính", "kết quả": "tan"}[p], 0.25 if p == "kết quả" else inf)
 
     def hook(self):
-        if ROUNDS[self.kind]:
+        self.ticks = self.rng.randint(*ROUNDS[self.kind])
+        if self.ticks:
             self.round, self.start = 0, self.t - self.rng.uniform(0, 3)
             self.zone()
             self.limit = self.t + 0.45 + 30
@@ -239,7 +273,9 @@ class Lake:
         cast = np.hypot(x - fish.CAST[0], y - fish.CAST[1]) < 105
         self.tally["bấm"] += 1
         if p == "rảnh":
-            if cast and self.rods >= self.times:
+            if cast and any(a < self.t - 1000 < b for a, b in self.stall):
+                self.tally["mạng đứng"] += 1
+            elif cast and self.rods >= self.times:
                 self.rods, self.used = self.rods - self.times, self.used + self.times
                 self.casts.append(self.times)
                 self.kind = self.rng.choices(list(self.mix), self.mix.values())[0]
@@ -267,7 +303,7 @@ class Lake:
             if self.lo <= self.marker(self.t) <= self.hi:
                 self.tally["trúng"] += 1
                 self.round += 1
-                if self.round == ROUNDS[self.kind]:
+                if self.round == self.ticks:
                     self.stay = self.marker(self.t)
                     return self.go("đứng", 1.3)
                 self.zone()
@@ -293,7 +329,10 @@ class Lake:
             else:
                 self.go("rảnh")
         elif p == "pinball":
-            if near((818, 668), 60) and self.tile:
+            if self.t < self.early:
+                self.tally["vào sớm"] += 1
+                self.go("màn khác")
+            elif near((818, 668), 60) and self.tile:
                 self.go("vào", 1.2)
             elif x > 740 and y < 900:
                 self.go("màn khác")
@@ -313,6 +352,12 @@ class Lake:
         p, since = self.phase, self.t - self.at
         if p in ("rảnh", "tan"):
             img = idle(self.rods, self.times, self.gift)
+            if self.gift and self.remind:
+                img = img.copy()
+                img[1150:1300, 400:900] = real("ranh-loi-nhac")[1150:1300, 400:900]
+            if self.dull and self.rods < self.times:
+                img = img.copy()
+                img[1165:1410, 302:590] = real("doi")[1165:1410, 302:590]
             return img if p == "rảnh" else (img * (0.4 + 0.6 * since / 0.25)).astype(np.uint8)
         if p == "kéo" or p == "đứng" and since > 0.3:
             return pulling(self.stay if p == "đứng" else self.marker(self.t), self.lo, self.hi)
@@ -334,6 +379,12 @@ class Lake:
             return shop()
         if p in ("tắt", "nạp", "vào"):
             return np.full((1600, 900, 3), (210, 160, 120), np.uint8)
+        if p == "pinball" and self.t < self.early:
+            return real("viet-nha")
+        if p == "chờ" and self.label:
+            img = real("doi").copy()
+            img[fish.RODS] = idle(self.rods, self.times)[fish.RODS]
+            return img
         return real({"chờ": "doi", "cắn": "can", "mở thanh": "bay", "bay": "bay", "mốc": "moc" if self.gift else "moc-het", "quà mốc": "qua",
                      "pinball": "pinball" if self.tile else "pinball-khong-su-kien", "chính": "ai-man-chinh", "bản đồ": "ai-ban-do",
                      "đội hình": "ai-21-73", "màn khác": "bo-suu-tap", "máy khác": "may-khac", "tắt bảng": "may-khac"}[p])
@@ -361,6 +412,7 @@ def eyes_off(monkeypatch):
     monkeypatch.setattr(fish, "cross", lambda v: False)
     monkeypatch.setattr(fish.Fisher, "titled", lambda self, v: True)
     monkeypatch.setattr(fish.Fisher, "count", lambda self, v: v.rods)
+    monkeypatch.setattr(fish.Fisher, "number", lambda self, v: v.rods if v.button == "xanh" else None)   # đang chờ cá thì không hiện số cần
     monkeypatch.setattr(fish.Fisher, "multiplier", lambda self, v: v.times)
     monkeypatch.setattr(fish.Fisher, "label", lambda self, v, box, text: False)
     monkeypatch.setattr(fish.Fisher, "read", lambda self, v: READ[v.page] if v.page else ("", None, None, "xanh"))
