@@ -9,7 +9,7 @@ Tool tự chơi Clash of Critters (Chiến Thú Hỗn Chiến) trên giả lập
 
 ## Dùng trên máy khác
 
-1. Đăng nhập GitHub (repo để riêng tư), bấm **Code → Download ZIP** ở trang này rồi giải nén.
+1. Bấm **Code → Download ZIP** ở trang này rồi giải nén.
 2. Cài giả lập, cài game, đăng nhập tài khoản game. Trong phần Cài đặt của giả lập:
    - Màn hình dọc **900 x 1600**, DPI 240.
    - Mục Khác, phần gỡ lỗi ADB: chọn kết nối cục bộ (local).

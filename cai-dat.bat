@@ -8,7 +8,7 @@ if not defined PY if exist "%HOME312%" set PY="%HOME312%"
 if not defined PY (
     echo May nay chua co Python 3.12. Bam phim bat ky de cai bang winget cua Windows, hoac dong cua so nay de thoi.
     pause >nul
-    winget install -e --id Python.Python.3.12 --scope user --accept-source-agreements --accept-package-agreements
+    call winget install -e --id Python.Python.3.12 --scope user --accept-source-agreements --accept-package-agreements
 )
 if not defined PY if exist "%HOME312%" set PY="%HOME312%"
 if not defined PY goto thieu
