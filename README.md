@@ -77,6 +77,7 @@ Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, l�
 | Ô trên cùng ghi **Chưa thấy giả lập** | Mở LDPlayer, xem lại phần **Debug ADB** ở bước 2, rồi bấm **Làm mới** |
 | Tool đòi màn hình dọc **900x1600** | Xem lại phần **Hiển thị** ở bước 2 |
 | Tool báo tài khoản vừa mở ở **máy khác** | Game chỉ cho chơi ở một nơi. Thoát game ở máy kia rồi bấm **Bắt đầu** |
+| Cửa sổ đen báo **Khong cai duoc Python** | [Bấm vào đây để tải Python 3.12](https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe). Mở lên, bỏ tích ô **Use admin privileges when installing py.exe**, bấm **Install Now**, xong thì mở lại tool |
 | Lần đầu cài bị lỗi | Kiểm tra mạng, rồi bấm đúp `chay.bat` lần nữa |
 | Máy chậm | Tắt bớt phần mềm khác. Máy 8 GB RAM chỉ nên mở một giả lập |
 | Tool dừng mà không rõ vì sao | Mở tệp `nhat-ky.txt`, xem mấy dòng cuối |
