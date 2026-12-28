@@ -75,7 +75,7 @@ def test_viet_nhin_dung_man(anh, reader):
     assert {n: c.where(i) for n, i in anh.items() if "ả" not in n} == {
         "nha": "nhà", "nha-danh": "nhà", "nha-thua": "nhà", "nha-trum": "nhà", "loa": "nhà", "xep-auto-tat": "xếp", "xep-auto-bat": "xếp", "tran-auto": "đánh",
         "ban-do-vang": "bản đồ vàng", "thẻ": "bản đồ vàng", "thẻ đã xin": "bản đồ vàng", "thẻ sát giờ": "bản đồ vàng", "thẻ kề nhau": "bản đồ vàng",
-        "thẻ bị đè": "bản đồ vàng", "tổng xong": "tổng xong", "bao-cao": None, "tin-ngay": None}
+        "thẻ bị đè": "bản đồ vàng", "tổng xong": "tổng xong", "bao-cao": None, "tin-ngay": None, "chat-het-han": None}
     assert [c.rally.mini(anh[n]) for n in ("nha", "nha-danh", "nha-thua", "nha-trum")] == [None, "33-13", "thua", "trùm"]
     assert [horn(anh[n]) for n in ("loa", "nha", "nha-danh", "nha-thua")] == [True, False, False, False]
     assert not climb.auto_on(anh["xep-auto-tat"]) and climb.auto_on(anh["xep-auto-bat"])

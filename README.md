@@ -16,7 +16,7 @@ Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở m�
 
 Máy cần Android 11 trở lên và đã cài game. Có đủ 4 tool như trên máy tính.
 
-1. Mở trang này bằng điện thoại, bấm [tải app](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk), tải xong thì bấm vào tệp `coc-tool.apk`.
+1. Mở trang này bằng điện thoại, bấm [tải app](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk) (khoảng 105 MB). Trình duyệt hỏi tệp có thể gây hại thì bấm **Vẫn tải xuống**. Tải xong thì bấm vào tệp `coc-tool.apk`.
 2. Máy hỏi có cho cài từ nguồn này không thì gạt cho phép, rồi bấm **Cài đặt**. Google Play Protect cảnh báo thì bấm **Chi tiết khác**, chọn **Vẫn cài đặt**. Nó chặn hẳn, không có nút cài tiếp thì xem [ở dưới](#play-protect-chặn-không-cho-cài).
 3. Mở **COC Tool**, bấm **Bật quyền** rồi làm theo từng dòng trên màn hình. Chỉ làm một lần.
 4. Chọn tool, bấm **Bắt đầu**. App tự mở game và chơi.
@@ -56,7 +56,7 @@ Vào thư mục vừa giải nén, bấm đúp **`chay.bat`**. Windows hỏi có
 
 Lần đầu bấm **Bắt đầu**, tool tự chỉnh LDPlayer cho đúng: LDPlayer tắt rồi tự mở lại, chừng 1 phút. Bạn không phải vào Cài Đặt chỉnh gì.
 
-## Mỗi lần chơi
+## Mỗi lần chơi trên máy tính
 
 Mở LDPlayer, vào game, bấm đúp **`chay.bat`**, rồi làm theo số trên hình:
 
