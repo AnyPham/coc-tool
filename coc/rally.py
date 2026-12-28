@@ -34,6 +34,9 @@ HORNS = [cv2.resize(picture(formation.HERE / "loa.png"), None, fx=s / 100, fy=s 
 AGAIN = 40      # vừa vào ngó xong mà loa vẫn còn thì chờ chừng này giây mới vào lại
 GIVE_UP, REST = 3, 1800   # mấy lần liền không vào được bản đồ thì nghỉ chừng này giây rồi mới canh tiếp
 OVER = 330      # trận nào cũng đánh sau 5 phút: quá chừng này giây thì quên thẻ đã bấm trong chat
+PILL = np.zeros((29, 97), np.uint8)   # ô giờ ở chân thẻ: viên đen dài 85x26 trên nền vàng của thẻ, giữa viên là số nên không so chỗ đó
+cv2.line(PILL, (19, 12), (77, 12), 1, 25)
+EDGE = 1 - cv2.rectangle(np.zeros_like(PILL), (15, 4), (81, 21), 1, -1)
 LATE = 35       # thẻ còn ít giây hơn thế thì thôi: 28/12 còn 29 giây bấm mãi không ra bảng, mà người mở cũng không kịp duyệt
 
 
@@ -51,6 +54,23 @@ def cards(words):
         near = [v for v in words if m and abs(v.x - w.x) < 60 and -150 < v.y - w.y < 0]
         if m and not any(k in plain(v.text) for v in near for k in APPLIED):
             out.append((w.x, w.y - 48, int(m[1]) * 60 + int(m[2])))
+    return out
+
+
+def clocks(img, reader):
+    """Như cards() mà nhanh gấp mười: tìm mấy ô giờ màu đen rồi chỉ đọc ở đó, khỏi đọc chữ cả bản đồ. Thẻ bị che hay ló một nửa thì không thấy."""
+    dark = (img.max(axis=2) < 45).astype(np.float32)
+    miss = cv2.matchTemplate(dark, PILL.astype(np.float32), cv2.TM_SQDIFF, mask=EDGE.astype(np.float32))
+    out = []
+    while len(out) < 8:
+        low, _, (x, y), _ = cv2.minMaxLoc(miss)
+        if low > EDGE.sum() * 0.15:
+            break
+        miss[max(0, y - 20):y + 20, max(0, x - 50):x + 50] = EDGE.size
+        x, y = x + 48, y + 12
+        m = re.search(r"(\d\d)[:：](\d\d)", reader.line(img[max(0, y - 14):y + 15, max(0, x - 44):x + 45])[0])
+        if m and not any(k in plain(reader.line(img[max(0, y - 58):max(1, y - 27), max(0, x - 55):x + 55])[0]) for k in APPLIED):
+            out.append((x, y - 48, int(m[1]) * 60 + int(m[2])))
     return out
 
 
@@ -240,14 +260,16 @@ class Rally:
             return False
         done, empty, small, peeked, asked = 0, 0, False, False, False
         for turn in range(10):
-            self.tool.device.window = turn % 3   # điện thoại màn dài: mỗi lần nhìn một khúc của bản đồ, xem long.py
-            img = self.until("bản đồ vàng", 15)
-            if img is None:
-                return True
-            words = self.tool.reader.read(img)
-            now = time.time()
-            self.known = [t for t in self.known if t > now - 10]
-            new = [c for c in cards(words) if all(abs(now + c[2] - t) > 8 for t in self.known)]
+            for glance in range(1 if turn else 4):   # bản đồ mới mở, thẻ hiện sau một nhịp: nhìn nhanh mấy lần, trận chỉ có 4 chỗ
+                self.tool.device.window = (turn + glance) % 3   # điện thoại màn dài: mỗi lần nhìn một khúc của bản đồ, xem long.py
+                img = self.until("bản đồ vàng", 15)
+                if img is None:
+                    return True
+                now = time.time()
+                if new := self.fresh(clocks(img, self.tool.reader), now):
+                    break
+            words = [] if new else self.tool.reader.read(img)
+            new = new or self.fresh(cards(words), now)
             late = [c for c in new if c[2] < LATE]
             if late:
                 self.tool.log(f"   Có tổng tiến công nhưng chỉ còn {late[0][2]} giây, không kịp xin.")
@@ -286,6 +308,11 @@ class Rally:
                 small = True
             self.tool.wait(1.5)
         return True
+
+    def fresh(self, found, now):
+        """Bỏ các thẻ đã xử lý rồi."""
+        self.known = [t for t in self.known if t > now - 10]
+        return [c for c in found if all(abs(now + c[2] - t) > 8 for t in self.known)]
 
     def join(self, end, *spots):
         """Mở thẻ rồi bấm Tham Gia. Trả về False nếu bảng không mở. end là giờ đánh, None nếu thẻ bị che không đọc được."""
@@ -377,7 +404,7 @@ class Rally:
             img = self.until(("danh sách", "bảng"), 6)
             if img is None and self.at == "bản đồ vàng":   # game chỉ đưa tới ô đất đó: bấm thẻ trên bản đồ
                 img = self.tool.device.screenshot()
-                for x, y, left in [c for c in cards(self.tool.reader.read(img)) if not covered(*c[:2])][:1]:
+                for x, y, left in [c for c in clocks(img, self.tool.reader) or cards(self.tool.reader.read(img)) if not covered(*c[:2])][:1]:
                     self.join(time.time() + left, (x, y), (x, y + 48))
             elif self.at == "danh sách":
                 self.sign()

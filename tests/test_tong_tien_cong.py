@@ -12,7 +12,7 @@ import pytest
 
 import chat_gia
 from coc import climb, learn, rally
-from coc.rally import CHAT, EMPTY, GOLD, JOIN, ZOOM, Rally, Watcher, cards, hidden, horn
+from coc.rally import CHAT, EMPTY, GOLD, JOIN, ZOOM, Rally, Watcher, cards, clocks, hidden, horn
 from doc_nho import quick_reader
 
 HERE = Path(__file__).parent.parent
@@ -69,6 +69,12 @@ def clock(monkeypatch):
     return now
 
 
+def ticking(monkeypatch, clock):
+    """Ảnh thì đứng yên, cho đồng hồ của các thẻ trên bản đồ chạy theo giờ giả."""
+    for name, find in (("cards", cards), ("clocks", clocks)):
+        monkeypatch.setattr(rally, name, lambda *seen, find=find: [(x, y, left - int(clock[0] - 1e9)) for x, y, left in find(*seen)])
+
+
 def test_viet_nhin_dung_man(anh, reader):
     c = climb.Climber(None, reader, print)
     c.rally = Rally(c)
@@ -120,6 +126,35 @@ def test_viet_loa_con_keu_ma_da_xin_roi_thi_noi_ro_va_quay_ra(anh, reader, clock
     assert [s for s in said if "Không có trận nào mới" in s] == said[-1:], said
 
 
+def test_tim_o_gio_den_khop_voi_doc_ca_ban_do(anh, reader):
+    for name in ("thẻ", "thẻ kề nhau", "thẻ sát giờ", "thẻ đã xin", "thẻ bị đè", "thẻ ria", "ban-do-vang"):
+        full, quick = cards(reader.read(anh[name])), clocks(anh[name], reader)
+        assert len(quick) == len(full) and all(abs(a[0] - b[0]) < 6 and abs(a[1] - b[1]) < 6 and a[2] == b[2] for a, b in zip(quick, full)), (name, full, quick)
+    for f in (HERE / "tests" / "anh-that").iterdir():   # màn khác thì không được nhận nhầm
+        img = cv2.imread(str(f)) if "-the" not in f.stem and "-tong-" not in f.stem else None
+        assert img is None or img.shape[:2] != climb.SIZE or not clocks(img, reader), f.name
+
+
+def test_viet_the_vua_hien_la_bam_ngay_khong_doc_ca_ban_do(anh, reader):
+    """29/12 lúc 6:28: thẻ hiện ra rồi mà 10 giây sau tool mới bấm vì mải đọc chữ cả bản đồ, trong khi trận chỉ có 4 chỗ."""
+    (x, y, _), = cards(reader.read(anh["thẻ"]))
+    looks, full = [], []
+
+    class Slow(May):
+        def screenshot(self):
+            looks.append(self.at)
+            self.at = "thẻ" if looks.count("ban-do-vang") > 2 and self.at == "ban-do-vang" else self.at   # bản đồ mở trước, thẻ hiện sau một nhịp
+            return super().screenshot()
+
+    may = Slow(anh, "loa", {("loa", *GOLD): "ban-do-vang", ("thẻ", x, y): "bảng", ("bảng", *JOIN): "bảng đã xin", ("bảng đã xin", 70, 1505): "thẻ đã xin",
+                            ("thẻ đã xin", *climb.CLOSE): "nha"})
+    spy = type("Spy", (), {"read": lambda self, img: (full.append(may.at), reader.read(img))[1], "line": lambda self, img: reader.line(img)})()
+    w = Watcher(may, spy, (said := []).append)
+    w.wait = lambda seconds: w.check()
+    w.step(may.screenshot())
+    assert may.at == "nha" and w.rally.joined == 1 and set(full) <= {"thẻ đã xin"}, (may.at, may.taps, full, said)
+
+
 def test_viet_thay_ro_the_thi_xin_luon_khong_thu_nho(anh, reader):
     """28/12 lúc 22:05: vào bản đồ thấy rõ thẻ còn 1 phút 53 giây, tool thu nhỏ trước nên hai thẻ đang đánh đè lên nó, không xin được."""
     (x, y, left), = cards(reader.read(anh["thẻ kề nhau"]))
@@ -147,7 +182,7 @@ def test_viet_the_bi_de_thi_bam_cho_con_thay(anh, reader, clock, opens):
 def test_viet_bam_truot_the_thi_nhin_lai_roi_bam_lan_nua(anh, reader, monkeypatch, clock, found):
     """28/12 ba lần bấm thẻ mà bảng không mở. Bản đồ còn trôi thì thẻ đã sang chỗ khác: nhìn lại rồi bấm chỗ mới."""
     now = clock
-    monkeypatch.setattr(rally, "cards", lambda words: [(x, y, left - int(now[0] - 1e9)) for x, y, left in cards(words)])   # ảnh đứng yên, cho đồng hồ của thẻ chạy
+    ticking(monkeypatch, clock)
     (x, y, _), = cards(reader.read(anh["thẻ"]))
     x, y, gone = int(x), int(y), anh["thẻ"].copy()
     block, gone[y - 60:y + 80, x - 80:x + 80] = gone[y - 60:y + 80, x - 80:x + 80].copy(), 110
@@ -244,7 +279,7 @@ def test_viet_the_tren_ban_do_khong_mo_duoc_thi_vao_chat(at, anh, chat, reader, 
 @pytest.mark.parametrize("at, taps", [("thẻ ria", 2), ("thẻ", 4)])
 def test_viet_chat_cung_khong_co_thi_thu_lai_the_tren_ban_do(at, taps, anh, chat, reader, clock, monkeypatch):
     """Trận do phe mình mở mà không phải liên minh mình thì chat không có. Thử lại thẻ một lượt nữa rồi quay ra, đừng loay hoay."""
-    monkeypatch.setattr(rally, "cards", lambda words: [(x, y, left - int(clock[0] - 1e9)) for x, y, left in cards(words)])   # ảnh đứng yên, cho đồng hồ của thẻ chạy
+    ticking(monkeypatch, clock)
     may, w, said = watch(anh, chat, reader, clock, {("loa", *GOLD): at, (at, *CHAT): "chat trống", ("chat trống", *climb.CLOSE): at, (at, *climb.CLOSE): "nha"})
     fixed = [GOLD, CHAT, climb.CLOSE, ZOOM]
     assert may.at == "nha" and w.rally.joined == 0 and may.taps.count(CHAT) == 1, (may.at, may.taps, said)
