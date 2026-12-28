@@ -22,6 +22,7 @@ import cv2
 
 from . import codex
 from .ban import keys
+from .device import DeviceError
 from .vision import find, multiplier, number_left, number_under, plain, win_rate
 
 # Có chữ này trên nút thì không bao giờ bấm, kể cả khi kịch bản bảo bấm.
@@ -30,13 +31,27 @@ MONEY = ["mua", "nap", "thanhtoan", "vnd", "usd", "kimcuong", *keys("tien")]
 GO_ON = ["nhan", "mothem", "mthem", "themnhom", "motiep", "mtiep", "tieptuc", "tieptyc", "xacnhan", "chapnhan", "dongy", "hoanthanh", *keys("di_tiep")]
 MAX_SAME = 24
 RETAP = 3  # bấm rồi mà màn hình chưa đổi thì chờ ba lần nhìn mới bấm lại
-MAX_UNKNOWN = 15
+MAX_UNKNOWN = 15   # có phần tự gỡ kẹt (xem learn.py) thì gấp 4
 MAX_SCROLL = 10  # nửa đầu cuộn xuống, nửa sau cuộn lên
 CLOSE_X = (0.5, 0.97)  # nút X ở đáy màn Bộ sưu tập, tính theo tỷ lệ màn hình
 
 
 class Stop(Exception):
     pass
+
+
+def shaky(e):
+    """Lỗi do máy: giả lập đứng hình, vừa bị tắt, hay hết bộ nhớ. Không phải lỗi của tool, chờ là qua."""
+    return isinstance(e, (DeviceError, MemoryError)) or any(k in str(e).lower() for k in ("memory", "alloc"))
+
+
+def hold_on(e, failed, log, wait):
+    """Lỗi do máy thì chờ rồi thử lại, chừng 10 phút vẫn vậy mới dừng."""
+    if failed > 70:
+        raise Stop(str(e))
+    if failed == 10:
+        log("Giả lập không phản hồi, tool chờ nó chạy lại.")
+    wait(3 if failed < 10 else 10)
 
 
 def load(path):
@@ -92,6 +107,7 @@ class Runner:
         self.done = 0
         self.last, self.same, self.unknown, self.tapped = None, 0, 0, None
         self.img = None
+        self.escape, self.lost = None, 0   # phần tự gỡ kẹt, lúc bắt đầu gặp màn lạ
         # Bảo vệ kỷ lục: records là điểm cao nhất đã có, bag là món phá kỷ lục trong lượt này.
         self.protect = protect
         self.records, self.fresh, self.reading, self.scrolls = None, False, {}, 0
@@ -101,11 +117,32 @@ class Runner:
     def stop(self):
         self.stopped = True
 
+    def go(self, at):
+        self.device.tap(*at)
+        self.sleep(1.2)
+
+    def wait(self, seconds):
+        """Chờ, bấm Dừng thì thôi chờ ngay."""
+        for _ in range(round(seconds * 5)):
+            if not self.stopped:
+                self.sleep(0.2)
+
     def run(self):
+        failed = 0
         try:
             while not self.stopped:
-                self.img = self.device.screenshot()
-                self.step(self.reader.read(self.img))
+                try:
+                    self.img = self.device.screenshot()
+                    self.step(self.reader.read(self.img))
+                    failed = 0
+                except Exception as e:
+                    failed += 1
+                    if isinstance(e, Stop) or not (self.escape or shaky(e)):
+                        raise
+                    if self.escape:
+                        self.escape.caught(e, failed, {"nhìn lại từ đầu": lambda: None})
+                    else:
+                        hold_on(e, failed, self.log, self.wait)
                 self.sleep(self.pause)
             self.log("Đã dừng.")
         except Stop as e:
@@ -138,14 +175,18 @@ class Runner:
                 rule = {"name": f"Nút xanh '{button.text}'", "do": "tap", "target": button.text}
         if rule is None:
             self.unknown += 1
+            if self.unknown == 1:
+                self.lost = time.time()
             if self.unknown == 2:
                 self.last = None  # đã qua màn khác, nút cũ hiện lại thì tính là màn mới
             if self.unknown == 3:
                 self.log(f"Màn hình lạ, đang chờ. Ảnh: {self.save_shot('man-la')}")
-            if self.unknown >= MAX_UNKNOWN:
+            if self.unknown >= MAX_UNKNOWN * (4 if self.escape else 1):
                 raise Stop("gặp màn hình lạ, chưa biết xử lý.")
-            return
+            return self.escape and self.escape.turn(self.img, self.lost, words)
         self.unknown = 0
+        if self.escape:
+            self.escape.home()
         mark = find(words, rule["progress"]) if "progress" in rule else None
         now = (rule["name"], plain(mark.text) if mark else "")
         new = now != self.last
@@ -200,6 +241,8 @@ class Runner:
         self.press(words, target, note, new, rule.get("shift", (0, 0)))
         if rule.get("count") and new:
             self.done += 1
+            if self.escape:
+                self.escape.well()
             self.clear_shots()
             self.log(f"Xong lượt {self.done}" + (f"/{self.rounds}" if self.rounds else ""))
             if self.rounds and self.done >= self.rounds:

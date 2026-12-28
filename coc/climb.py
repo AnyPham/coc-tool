@@ -11,13 +11,13 @@ import cv2
 
 from . import arrange, formation, guess
 from .ban import GAME, MARK, TRUNG, keys
-from .device import DeviceError
-from .engine import Stop, green_button
-from .vision import Word, find, picture, plain
+from .engine import Stop
+from .learn import CROSS, Escape, Trouble, corner
+from .vision import Word, find, plain
 
 LEARNED = formation.HERE / f"da-hoc{MARK}.json"   # {ải: {"thắng": [đội], "thua": [đội], "còn": {thứ tự đội thua: [giây]}, "cấp": cấp thú lúc thua}},
 # mỗi đội là {"hàng,cột": dòng thú}, giây là đồng hồ còn mấy giây lúc thua: càng ít là càng suýt thắng
-FIGHT, NEXT, RETRY, FOLD = (705, 1505), (730, 1490), (328, 1386), (825, 1290)
+FIGHT, NEXT, RETRY = (705, 1505), (730, 1490), (328, 1386)
 PINBALL = (807, 1500)                 # nút sang màn Pinball
 HOME, MAP = (90, 1510), (450, 1410)   # nút Chiến Đấu ở màn chính, ở bản đồ
 SIZE = (1600, 900)                    # cao, rộng
@@ -26,33 +26,24 @@ CLOSE = (450, 1542)                   # nút X dưới đáy các bảng
 AUTO, HIDE = (834, 847), (450, 1519)   # nút A ở màn xếp đội (vàng là đang bật), nút Quay lại cho trận chạy ngầm
 DONE = (450, 1332)                    # nút Xác Nhận ở bảng kết quả tổng tiến công
 RESTART = (450, 1096)                 # nút ở bảng Thông Báo Hệ Thống
-CROSS = picture(formation.HERE / "nut-x.png")
-CORNER = picture(formation.HERE / "nut-x-goc.png")   # nút X góc trên bên phải của bảng quảng cáo gói quà
-# Màn lạ thì chỉ được bấm các nút xanh này. Không có "Mở thêm": người dùng dặn để dành hộp, tool chỉ vượt ải.
-GO_ON = ["nhan", "tieptuc", "tieptyc", "xacnhan", "chapnhan", "dongy", "hoanthanh", *keys("di_tiep")]
 LACK = 2        # đội hình trên tatariwiki.com mà mình thiếu quá 2 con thì bỏ qua
 FRESH = 0.07    # ở ải khó, đội trên trang chưa đánh thì 100 lần được chừng 7 lần qua (đo trên 54 trận)
 TIRED = 5       # đội thua chừng này trận ở một ải thì chỉ còn tin một nửa, 10 trận còn một phần năm
 GROWN = 1.03    # thú lên cấp quá 3% so với lúc thua thì coi các trận thua cũ không còn đúng
-STRANGE = 8     # quá chừng này giây không thấy màn quen thì tìm nút để đi tiếp
+STRANGE = 8     # quá chừng này giây không thấy màn quen thì xem game có còn mở không
 AWAY = 120      # ải trùm không chạy ngầm được: chừng này giây chưa nhìn màn Pinball thì thua xong ghé ra xem có loa không
 BLIND = 20      # trận chạy ngầm mà chừng này giây không đọc được ô nhỏ thì vào xem
-STUCK = formation.HERE.parent / f"man-la{MARK}.png"   # ảnh chụp lúc kẹt
 BAR = 72        # thanh máu của trùm dài chừng này điểm ảnh khi còn đầy
 FOE = 66         # thanh máu của địch ở ô nhỏ dài chừng này điểm ảnh khi còn đầy
-LONGEST = 240   # quá chừng này giây không thấy màn quen thì dừng
+LONGEST = 240   # không trận nào dài tới chừng này giây
+STILL = 20      # đồng hồ của trận đứng yên chừng này giây là không còn đang đánh nữa
+IDLE = 600      # chừng này giây mà không đánh thêm được trận nào là tool đang chạy vòng vòng
 
 
 def green(img, y1, y2, x1=540, x2=870):
     """Tỷ lệ màu xanh lá ở chỗ một cái nút, thường là nút bên phải."""
     hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
     return cv2.inRange(hsv, (35, 150, 150), (75, 255, 255)).mean() / 255
-
-
-def corner(img):
-    """Chỗ nút X của bảng quảng cáo gói quà, None nếu không có."""
-    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(img[80:450, 700:900], CORNER, cv2.TM_CCOEFF_NORMED))
-    return (x + 730, y + 110) if score > 0.9 else None
 
 
 def auto_on(img):
@@ -149,7 +140,10 @@ class Climber:
         self.glance, self.glimpsed = None, 0              # ô nhỏ vừa đọc được gì; lần cuối đọc được trận đang đánh
         self.last = None                                  # màn quen vừa thấy
         self.login = False                                # đã nhắc người dùng đăng nhập
-        self.rescued = False                              # kẹt ở màn lạ nên vừa tắt game mở lại
+        self.escape = Escape(self, None if TRUNG else self.reopen)   # tự gỡ kẹt và ghi nhớ, xem learn.py
+        self.ticked, self.quick = 0, 0                    # lần cuối đồng hồ của trận nhích; mấy lần bấm nút X mà chưa về màn quen
+        self.presses, self.odd = [], None                 # [(màn, chỗ, lúc)] vừa bấm; màn quen mà đang phải tìm lối khác để ra
+        self.lively = time.time()                         # lần cuối đánh thêm được một trận
 
     def stop(self):
         self.stopped = True
@@ -166,10 +160,16 @@ class Climber:
 
     def go(self, at):
         self.device.tap(*at)
+        now = time.time()
+        self.presses = [p for p in self.presses if p[:2] == (self.last, at) and now - p[2] < 40] + [(self.last, at, now)]
+        if len(self.presses) > 9:
+            self.presses = []
+            raise Trouble(f"bấm mãi không qua được màn '{self.last}'.")
         self.wait(1.2)   # chờ game đổi màn, khỏi bấm lần hai
 
     def run(self):
-        self.seen, failed = time.time(), 0
+        self.seen = self.since = self.lively = self.escape.opened = time.time()
+        failed = 0
         try:
             while True:
                 self.check()
@@ -178,18 +178,44 @@ class Climber:
                     failed = 0
                 except arrange.Gone:   # trận đã bắt đầu hoặc game sang màn khác giữa chừng
                     self.forget()
-                except (DeviceError, cv2.error, MemoryError) as e:   # giả lập đứng hình, máy hết bộ nhớ: chờ rồi thử lại
+                except Stop:
+                    raise
+                except Exception as e:   # trục trặc giữa chừng, kể cả lỗi chưa lường tới: tự chữa rồi chạy tiếp
                     failed += 1
-                    if failed > 15:
-                        raise Stop(str(e))
                     self.forget()
-                    self.wait(3)
+                    self.escape.caught(e, failed, self.cures())
         except Stop as e:
             self.log("Đã dừng." if self.stopped else f"Dừng: {e}")
         self.log(self.summary())
 
     def summary(self):
-        return f"Lần này qua được {self.done} ải" + (f", xin vào {self.rally.joined} tổng tiến công." if self.rally else ".")
+        return (f"Lần này qua được {self.done} ải" + (f", xin vào {self.rally.joined} tổng tiến công" if self.rally else "")
+                + (f", tự gỡ {self.escape.solved} chỗ kẹt." if self.escape.solved else "."))
+
+    def cures(self):
+        """Các cách chữa khi đang làm thì trục trặc, cách nhẹ đứng trước."""
+        return {"nhìn lại từ đầu": self.again, "thoát ra vào lại": self.leave_page, "ghi nhớ lại thẻ thú": self.relearn_cards
+                } | ({} if TRUNG else {"tắt game mở lại": self.reopen})   # bản Trung mà tắt game thì phải gõ lại mật khẩu
+
+    def again(self):
+        self.hand.last, self.missed, self.shown, self.since, self.seen = None, 0, None, time.time(), time.time()
+        if not self.fight:
+            self.stage = self.team = None
+
+    def leave_page(self):
+        self.again()
+        self.odd, self.seen = self.last, self.seen - STRANGE
+
+    def relearn_cards(self):
+        self.again()
+        self.cards, self.absent, self.relearn = {}, set(), True
+
+    def reopen(self):
+        """Tắt game, vòng sau thấy game chưa mở là tự mở lại. Mở lại từ đầu nên trận đang đánh không còn."""
+        self.device.close(GAME)
+        self.fight, self.expect, self.peek, self.odd = None, None, 0, None
+        self.again()
+        self.wait(3)
 
     def forget(self):
         """Đang làm dở thì hỏng: không tin bàn đang nhớ nữa, nhìn lại từ đầu."""
@@ -233,14 +259,38 @@ class Climber:
             return None
         lasted = time.time() - self.since
         if stage is None and lasted > 20:
-            raise Stop("không đọc được số ải.")
+            raise Trouble("không đọc được số ải.")
         return stage if stage and (not self.expect or lasted > 4) else None
 
     # ---- làm ----
-    def step(self, img):
+    def familiar(self, screen):
+        """Thấy màn quen: hết kẹt, cách vừa gỡ được thì ghi nhớ."""
+        now = time.time()
+        if now - self.seen > 60:   # vừa xem hết một trận, hay vừa kẹt ở đâu ra: tính giờ lại từ đây
+            self.lively = now
+        if screen != self.last:
+            self.shown, self.since = None, now
+        self.last, self.seen, self.starting, self.login, self.quick, self.odd = screen, now, 0, False, 0, None
+        self.escape.home()
+        if now - self.lively > IDLE:
+            self.lively = now
+            raise Trouble("mãi không đánh được trận nào.")
+
+    def well(self):
+        """Vừa đánh thêm được một trận: mọi thứ đang ổn."""
+        self.lively = time.time()
+        self.escape.well()
+
+    def known(self, img):
+        """Màn quen đang mở. None nếu là màn lạ, hoặc màn quen mà cách thường không ra được nên phải tìm lối khác."""
         screen = self.where(img)
-        if screen:
-            self.seen, self.rescued, self.starting, self.login, self.last = time.time(), False, 0, False, screen
+        if not screen or screen == self.odd and not self.escape.naps:   # tìm hết lối rồi thì lại làm như thường
+            return None
+        self.familiar(screen)
+        return screen
+
+    def step(self, img):
+        screen = self.known(img)
         if screen in ("thắng", "bản đồ", "màn chính"):
             self.hand.fresh = True   # màn xếp đội hình sắp mở ra, danh sách thẻ sẽ đứng ở đầu
         if screen == "xếp":
@@ -305,62 +355,56 @@ class Climber:
         self.stage, self.expect, self.team, self.turn, self.queue = stage, (stage,), team, 0, self.choices(stage)
         self.fight, self.begun, self.clock = f"{stage} đánh ngầm tiếp bằng {team[0]['name']}", time.time(), []
         self.boss = None
+        self.well()
 
     def unknown(self, img):
-        """Đang đánh thì chờ. Lâu quá mà không thấy màn quen thì tìm nút xanh hoặc chữ chạm để tiếp tục."""
-        quiet, upright = time.time() - self.seen, img.shape[:2] == SIZE
-        if (quiet > STRANGE or not upright) and time.time() > self.peek:
-            self.peek = time.time() + 10
+        """Không phải màn quen: đang đánh, đang chuyển cảnh thì chờ, kẹt thì gỡ."""
+        if not self.unstick(img):
+            self.wait(1 if self.fight and time.time() - self.seen < 15 else 0.4)   # trận nào cũng hơn 15 giây, nhìn thưa cho nhẹ máy
+
+    def unstick(self, img):
+        """Trả về True nếu vừa làm gì đó để thoát màn đang kẹt."""
+        now, upright = time.time(), img.shape[:2] == SIZE
+        quiet = now - self.seen
+        if (quiet > STRANGE or not upright) and now > self.peek:
+            self.peek = now + 10
             if self.device.front() not in (GAME, None):   # None là app đang mở dở
                 self.log("Game chưa mở, tool tự mở.")
                 if not self.device.open(GAME):   # mở lại từ đầu nên trận đang đánh không còn
                     self.fight, self.expect, self.hand.last = None, None, None
-                return self.wait(5)
-        if not upright and quiet > 60:
-            raise Stop("Chạy ải cần giả lập để màn hình dọc 900x1600.")
+                self.peek += self.escape.opening()
+                self.wait(5)
+                return True
         if not upright:
-            return self.wait(1)
+            if now - max(self.seen, self.escape.opened) > (300 if self.last else 60):   # từng thấy màn quen thì màn hình đúng rồi, chỉ là máy khởi động lại
+                raise Stop("Chạy ải cần giả lập để màn hình dọc 900x1600.")
+            return False
         if TRUNG and self.label(img[615:680, 370:530], "密码登录"):
             if not self.login:
                 self.log("Game đang đòi mật khẩu. Bạn đăng nhập giúp, vào được game là tool tự chạy tiếp.")
-            self.login, self.seen = True, time.time()
+            self.login, self.seen = True, now
             self.fight, self.expect, self.hand.last = None, None, None
-            return self.wait(10)
-        if TRUNG and quiet > (LONGEST if self.fight else LONGEST / 2):   # bản Trung mà tắt game thì phải gõ lại mật khẩu, nên không tự mở lại
-            cv2.imencode(".png", img)[1].tofile(STUCK)
-            raise Stop(f"màn hình lạ, chưa biết xử lý (ảnh ở {STUCK.name}).")
-        if quiet > LONGEST:
-            if self.rescued:
-                raise Stop("màn hình lạ, chưa biết xử lý.")
-            self.log("Kẹt ở màn lạ, tool tắt game rồi mở lại.")
-            self.device.close(GAME)
-            self.rescued, self.seen = True, time.time()
-            self.fight, self.expect, self.hand.last = None, None, None
-            return self.wait(3)
+            self.wait(10)
+            return True
         if system_notice(self, img):
-            return None
-        if self.fight:
-            self.clock += map(int, re.findall(r"\d+", self.reader.line(img[CLOCK])[0]))
+            return True
+        fighting = False
+        if self.fight and self.last in ("xếp", "đánh", None):   # đang nhìn vào trận, không phải trận chạy ngầm
+            numbers = [int(n) for n in re.findall(r"\d+", self.reader.line(img[CLOCK])[0])]
+            if numbers and numbers[-1:] != self.clock[-1:]:
+                self.ticked = now
+            self.clock += numbers
+            fighting = now - max(self.ticked, self.begun) < STILL and quiet < LONGEST
             if (self.stage or "").endswith("0"):
                 self.boss = boss_health(img) or self.boss
         cross = cv2.matchTemplate(img[1480:1600, 380:520], CROSS, cv2.TM_CCOEFF_NORMED).max() > 0.8
-        self.cross = (self.cross or time.time()) if cross else None
-        if cross and time.time() - self.cross > 2:   # bảng phần thưởng, bảng tin: đóng lại
-            return self.go(CLOSE)
-        if quiet > 3 and (at := corner(img)):
-            return self.go(at)
-        if quiet > (LONGEST / 2 if self.fight and self.last != "nhà" else STRANGE):   # đang xem trận đánh thì đừng vội
-            words = self.reader.read(img)
-            button = green_button(img, words, GO_ON) or find(words, "Chạm điểm bất kì để tiếp tục|Chạm để tiếp tục|Chạm để đóng")
-            at = FOLD if find(words, "Đã triển khai") else button and (int(button.x), int(button.y))   # FOLD: bảng lọc mở rộng
-            if at and not self.moved(img, at):
-                return self.go(at)
-        self.wait(1 if self.fight and quiet < 15 else 0.4)   # trận nào cũng hơn 15 giây, nhìn thưa cho nhẹ máy
-
-    def moved(self, img, at):
-        """Đọc cả màn hình mất vài giây. Trong lúc đó chỗ sắp bấm đã đổi thì không bấm nữa."""
-        area = slice(at[1] - 25, at[1] + 25), slice(max(0, at[0] - 70), at[0] + 70)
-        return cv2.absdiff(self.device.screenshot()[area], img[area]).mean() > 30
+        self.cross = (self.cross or now) if cross else None
+        at = CLOSE if cross and now - self.cross > 2 else corner(img) if quiet > 3 else None   # bảng phần thưởng, bảng tin, bảng bán gói quà: đóng lại
+        if at and self.quick < 5:
+            self.quick += 1
+            self.go(at)
+            return True
+        return not fighting and self.escape.turn(img, self.seen)
 
     def win(self):
         left = self.left()
@@ -441,7 +485,7 @@ class Climber:
         if not self.deploy(goal):
             self.team, self.missed = None, self.missed + 1
             if self.missed > 1:
-                raise Stop("sắp mãi không khớp đội hình nên không đánh. Bật 'Ghi nhớ lại thẻ thú' rồi chạy lại.")
+                raise Trouble("sắp mãi không khớp đội hình nên không đánh.")
             return self.log(f"   Sắp mãi không khớp {team['name']}, đổi đội khác.")
         self.missed = 0
         right = len(goal) - len(swaps) - len(self.hand.unsure)
@@ -454,6 +498,7 @@ class Climber:
         self.begun, self.clock = time.time(), []
         self.boss = None
         self.begin_fight()
+        self.well()
         self.look_ahead()
 
     def set_auto(self):
@@ -475,13 +520,13 @@ class Climber:
                     self.device.tap(yes.x, yes.y + 850)
                 elif self.hand.count(img) is None:
                     return
-        raise Stop("bấm Chiến Đấu mà trận không bắt đầu.")
+        raise Trouble("bấm Chiến Đấu mà trận không bắt đầu.")
 
     # ---- đội hình ----
     def next_team(self):
         team = next(self.queue, None)
         if not team:
-            raise Stop(f"chưa trang nào có đội hình cho ải {self.stage}.")
+            raise Trouble(f"chưa trang nào có đội hình cho ải {self.stage}.")
         self.turn += 1
         return team
 

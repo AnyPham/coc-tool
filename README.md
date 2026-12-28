@@ -68,7 +68,7 @@ Tool đang chạy thì đừng bấm vào game. Bạn vẫn làm việc khác tr
 
 **Câu cá.** Tự thả cần và kéo cá khi có sự kiện Cuộc Thi Câu Cá. Tool này mới thử bằng ảnh và video, chưa câu thật.
 
-Tool không bấm nút nào có giá tiền.
+Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, lần sau gặp lại là qua ngay. Tool không bấm nút nào có giá tiền.
 
 ## Gặp trục trặc
 
@@ -98,10 +98,13 @@ Viết bằng Python 3.12: chụp màn hình và bấm qua ADB, đọc chữ b�
 | `coc/rally.py` | tổng tiến công |
 | `coc/engine.py`, `codex.py`, `fast.py` | tìm cổ vật |
 | `coc/fish.py` | câu cá |
+| `coc/learn.py` | tự gỡ kẹt, tự chữa lỗi và ghi nhớ cách làm |
 | `coc/device.py`, `vision.py`, `faces.py` | chụp và bấm giả lập, đọc chữ, nhận mặt thú |
 | `kich-ban/` | luật tìm cổ vật và chữ tiếng Trung |
 
 Tool nhớ đội nào thắng, thua ở ải nào trong `doi-hinh/da-hoc*.json`, nhớ chỗ từng thẻ thú trong `doi-hinh/nho-the*.json` (đuôi `-trung` là của bản Trung). Chép hai tệp này sang máy khác thì khỏi học lại.
+
+Cách gỡ từng màn lạ, từng lỗi nằm trong `doi-hinh/kinh-nghiem*.json`. Tệp này có chữ đọc từ màn hình nên không đưa lên đây, đổi máy thì chép tay. Sửa tay cũng được, xem đầu tệp `coc/learn.py`.
 
 Bài thử nằm trong `tests/`, chỉ có khi tải bằng `git clone`:
 

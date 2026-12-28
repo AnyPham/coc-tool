@@ -219,6 +219,39 @@ def test_game_bi_tat_giua_chung(play, clock, reader):
     assert lake.rods == 0 and lake.tally["mở game"] == 1 and "Game chưa mở, tool tự mở." in log
 
 
+class Loading:
+    """Máy đọc chữ giả: màn đang tải, số phần trăm nhích dần."""
+    def __init__(self, clock):
+        self.clock = clock
+
+    def line(self, img):
+        return "", 0
+
+    def read(self, img):
+        return [fish.Word("Đang tải tài nguyên", 450, 700), fish.Word("Vui lòng chờ", 450, 800), fish.Word(f"{self.clock.t / 3:.0f} MB/900 MB", 450, 900)]
+
+
+def test_game_dang_tai_ban_moi_thi_khong_tat_di(clock):
+    """Ngày mở sự kiện game hay phải tải thêm vài trăm MB: tắt đi mở lại thì không bao giờ tải xong."""
+    lake, log = Lake(clock), []
+    lake.go("vào", fish.LOST + 60)
+    f = fish.Fisher(lake, Loading(clock), log.append)
+    f.seen = f.escape.opened = clock.t
+    while lake.phase == "vào":
+        f.step(lake.screenshot())
+    assert lake.running and not log, log
+
+
+def test_man_dang_chuyen_thi_khong_bam_lung_tung(clock):
+    lake, log = Lake(clock), []
+    lake.go("vào", 6)
+    f = fish.Fisher(lake, Loading(clock), log.append)
+    f.seen, f.acted, f.peek = clock.t - 100, clock.t, clock.t + 100   # tìm đường vào sự kiện đã lâu, vừa bấm một nút
+    while lake.phase == "vào":
+        f.step(lake.screenshot())
+    assert not lake.tally["bấm"] and not log, (lake.tally, log)
+
+
 def test_gia_lap_loi(play):
     lake, f, _ = play(rods=3, errors=(5, 6, 40), mix={"xanh": 1})
     assert lake.rods == 0 and f.done == 3

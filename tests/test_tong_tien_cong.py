@@ -2,12 +2,13 @@
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import cv2
 import pytest
 
-from coc import climb
+from coc import climb, learn, rally
 from coc.rally import EMPTY, GOLD, JOIN, Rally, Watcher, cards, horn
 from coc.vision import Reader
 
@@ -86,6 +87,29 @@ def test_viet_the_sat_gio_thi_quay_ra_luon(anh, reader):
     (x, y, left), = cards(reader.read(anh["thẻ sát giờ"]))
     assert left == 29 and may.at == "nha" and (x, y) not in may.taps, (left, may.at, may.taps)
     assert (w.rally.joined, w.rally.failed) == (0, 0) and "chỉ còn 29 giây, không kịp xin" in said[-1], said
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_viet_bam_truot_the_thi_nhin_lai_roi_bam_lan_nua(anh, reader, monkeypatch, found):
+    """28/12 ba lần bấm thẻ mà bảng không mở. Bản đồ còn trôi thì thẻ đã sang chỗ khác: nhìn lại rồi bấm chỗ mới."""
+    now = [1e9]
+    clock = type("", (), {"time": staticmethod(lambda: now[0]), "strftime": staticmethod(time.strftime)})
+    monkeypatch.setattr(climb, "time", clock)
+    monkeypatch.setattr(rally, "time", clock)
+    monkeypatch.setattr(learn.Escape.__init__, "__defaults__", (None, clock.time))
+    monkeypatch.setattr(rally, "cards", lambda words: [(x, y, left - int(now[0] - 1e9)) for x, y, left in cards(words)])   # ảnh đứng yên, cho đồng hồ của thẻ chạy
+    (x, y, _), = cards(reader.read(anh["thẻ"]))
+    x, y, gone = int(x), int(y), anh["thẻ"].copy()
+    block, gone[y - 60:y + 80, x - 80:x + 80] = gone[y - 60:y + 80, x - 80:x + 80].copy(), 110
+    gone[y + 140:y + 280, x - 180:x - 20] = block
+    (x2, y2, _), = cards(reader.read(gone))
+    assert abs(x2 - x) > 60
+    may = May(anh | {"thẻ trôi": gone}, "loa", {("loa", *GOLD): "thẻ", ("thẻ", x, y): "thẻ trôi", ("bảng", *JOIN): "bảng đã xin", ("bảng đã xin", 70, 1505): "thẻ đã xin",
+                                               ("thẻ đã xin", *climb.CLOSE): "nha", ("thẻ trôi", *climb.CLOSE): "nha"} | ({("thẻ trôi", x2, y2): "bảng"} if found else {}))
+    w = Watcher(may, reader, (said := []).append)
+    w.wait = lambda seconds: now.__setitem__(0, now[0] + seconds)
+    w.step(may.screenshot())
+    assert may.at == "nha" and w.rally.joined == found and ("bảng không mở" in said[-1]) != found, (may.at, may.taps, said)
 
 
 @pytest.mark.parametrize("stage, at, rally, taps", [("33-13", "xep-auto-tat", True, 1), ("33-13", "xep-auto-bat", True, 0), ("33-13", "xep-auto-bat", False, 1),

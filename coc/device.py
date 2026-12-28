@@ -14,7 +14,24 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .ban import TRUNG
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+BADGE = (636, 86, 860, 170)   # nhãn 18+ của bản Việt đè lên mọi màn: trái, trên, phải, dưới
+
+
+def on_badge(x, y):
+    left, top, right, bottom = BADGE
+    return not TRUNG and left < x < right and top < y < bottom
+
+
+def beside(x, y):
+    """Bấm trúng nhãn 18+ thì game không nhận: dời ra khỏi mép gần nhất. Nút X của bảng gói quà hay nằm sát nhãn này."""
+    left, top, right, bottom = BADGE
+    spots = (left - 10, y), (right + 18, y), (x, top - 10), (x, bottom + 15)
+    return min(spots, key=lambda p: abs(p[0] - x) + abs(p[1] - y)) if on_badge(x, y) else (x, y)
 
 
 class DeviceError(Exception):
@@ -153,7 +170,11 @@ class Device:
         except subprocess.TimeoutExpired:
             raise DeviceError("Giả lập không phản hồi.")
         if r.returncode != 0:
-            raise DeviceError(r.stderr.decode("utf-8", "replace").strip() or "Lệnh ADB bị lỗi.")
+            error = r.stderr.decode("utf-8", "replace").strip()
+            if "not found" in error or "offline" in error:   # giả lập vừa tắt hay mở lại: nối lại để lần sau gọi được
+                with suppress(OSError, subprocess.TimeoutExpired):
+                    Device.list(self.adb)
+            raise DeviceError(error or "Lệnh ADB bị lỗi.")
         return r.stdout
 
     def _grab(self):
@@ -211,4 +232,5 @@ class Device:
         self._run("shell", "am", "force-stop", package)
 
     def tap(self, x, y):
+        x, y = beside(x, y)
         self._run("shell", "input", "tap", str(int(x)), str(int(y)))

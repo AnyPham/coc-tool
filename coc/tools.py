@@ -11,6 +11,7 @@ from .climb import Climber
 from .engine import Runner, load
 from .fast import FastReader
 from .fish import Fisher
+from .learn import Escape
 from .rally import Rally, Watcher
 
 HERE = Path(__file__).parent.parent
@@ -28,9 +29,11 @@ class Tool:
 def artifacts(device, reader, log, v):
     if not v["watch"]:
         must_be_checked("Tìm cổ vật")
-    return Runner(device, FastReader(reader), load(HERE / "kich-ban" / "co-vat.json"), log=log, live=not v["watch"],
-                  rounds=v["rounds"], min_win=v["win"], keep=v["keep"], max_mult=v["mult"], protect=v["protect"],
-                  pause=0.8, shots=HERE / f"anh-dung{MARK}")
+    runner = Runner(device, FastReader(reader), load(HERE / "kich-ban" / "co-vat.json"), log=log, live=not v["watch"],
+                    rounds=v["rounds"], min_win=v["win"], keep=v["keep"], max_mult=v["mult"], protect=v["protect"],
+                    pause=0.8, shots=HERE / f"anh-dung{MARK}")
+    runner.escape = None if v["watch"] else Escape(runner)
+    return runner
 
 
 def stages(device, reader, log, v):

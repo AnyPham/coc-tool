@@ -10,9 +10,10 @@ import cv2
 
 from . import formation
 from .ban import keys
-from .climb import CLOSE, CROSS, DONE, HIDE, NEXT, PINBALL, RETRY, SIZE, Climber, green
-from .engine import Stop, is_money
+from .climb import CLOSE, DONE, HIDE, NEXT, PINBALL, RETRY, SIZE, Climber, green
+from .engine import is_money
 from .fish import dark
+from .learn import CROSS
 from .vision import picture, plain
 
 GOLD, ZOOM, BACK = (450, 1510), (60, 1230), (70, 1505)   # nút Săn Vàng, kính lúp, mũi tên quay ra
@@ -21,7 +22,7 @@ APPLIED = ["dangch", "dathamgia", *keys("da_xin")]       # chữ trên thẻ mì
 BOSS = ["boss", *keys("trum")]                           # chữ ở ô nhỏ khi tới ải trùm
 HORNS = [cv2.resize(picture(formation.HERE / "loa.png"), None, fx=s / 100, fy=s / 100) for s in range(85, 141, 5)]
 AGAIN = 40      # vừa vào ngó xong mà loa vẫn còn thì chờ chừng này giây mới vào lại
-GIVE_UP = 3     # mấy lần liền không vào được bản đồ thì thôi
+GIVE_UP, REST = 3, 1800   # mấy lần liền không vào được bản đồ thì nghỉ chừng này giây rồi mới canh tiếp
 LATE = 35       # thẻ còn ít giây hơn thế thì thôi: 28/12 còn 29 giây bấm mãi không ra bảng, mà người mở cũng không kịp duyệt
 
 
@@ -55,20 +56,22 @@ class Rally:
         self.tool = tool
         self.next, self.known = 0, []   # trước lúc này thì thấy loa cũng chưa vào; giờ kết thúc của các thẻ đã xử lý
         self.failed, self.joined = 0, 0
+        self.shy = []   # giờ kết thúc của các thẻ bấm một lần mà bảng không mở
 
     def turn(self, img):
         """Đang ở màn Pinball. Có loa thì vào xin tham gia rồi quay ra, trả về True."""
-        if self.failed >= GIVE_UP or time.time() < self.next or not horn(img):
+        if time.time() < self.next or not horn(img):
             return False
         self.tool.log("Có loa tổng tiến công, vào bản đồ Săn Vàng.")
         try:
             ok = self.visit()
         finally:
+            self.next = time.time() + AGAIN
             self.leave()
-        self.next = time.time() + AGAIN
         self.failed = 0 if ok else self.failed + 1
         if self.failed >= GIVE_UP:
-            self.tool.log("Không vào được bản đồ Săn Vàng, chắc mùa giải đã nghỉ. Tool thôi canh tổng tiến công.")
+            self.failed, self.next = 0, time.time() + REST
+            self.tool.log(f"{GIVE_UP} lần liền không vào được bản đồ Săn Vàng, chắc mùa giải đang nghỉ. {REST // 60} phút nữa tool canh tiếp.")
         return True
 
     # ---- nhìn ----
@@ -87,10 +90,14 @@ class Rally:
         self.tool.check()
         img = self.tool.device.screenshot()
         now = self.place(img)
-        if now is None and self.tool.where(img) == "tổng xong":
+        if now:
+            self.tool.familiar(now)
+        elif self.tool.where(img) == "tổng xong":
             self.tool.step(img)
-        elif now is None and (dark(img) or self.tool.label(img[1455:1510, 250:650], "Chạm để tiếp tục")):
+        elif time.time() - self.tool.seen < 10 and (dark(img) or self.tool.label(img[1455:1510, 250:650], "Chạm để tiếp tục")):
             self.tool.go(EMPTY)   # báo cáo và tin của mùa giải, hiện ra lần đầu vào bản đồ mỗi ngày
+        else:
+            self.tool.unstick(img)
         return img, now
 
     def place(self, img):
@@ -163,7 +170,9 @@ class Rally:
 
     def join(self, x, y, end):
         """Mở thẻ rồi bấm Tham Gia. Dù được hay không thì cũng nhớ là đã xử lý thẻ này."""
-        img = self.until("bảng", 10, (x, y))
+        img = self.until("bảng", 8, (x, y))
+        if img is None and not any(abs(end - t) < 8 for t in self.shy):   # bản đồ còn trôi nên bấm trượt: nhìn lại xem thẻ ở đâu rồi bấm lần nữa
+            return self.shy.append(end)
         if img is None:
             self.known.append(end)
             return self.tool.log("   Bấm vào thẻ tổng tiến công mà bảng không mở, bỏ qua.")
@@ -208,22 +217,21 @@ class Watcher(Climber):
         super().__init__(device, reader, log)
         self.rally, self.told = Rally(self), False
 
+    def cures(self):
+        return {name: do for name, do in super().cures().items() if "thẻ thú" not in name}
+
     def step(self, img):
-        screen = self.where(img)
-        if screen:
-            self.seen, self.rescued, self.starting, self.login = time.time(), False, 0, False
-        if screen == "nhà":
-            if not self.told:
-                self.log("Đang canh loa ở màn chính. Có người mở tổng tiến công là tool vào xin.")
-            self.told = True
-            if not self.rally.turn(img):
-                self.wait(self.rally.CALM)
-            if self.rally.failed >= GIVE_UP:
-                raise Stop("không canh được nữa.")
-        elif screen:
-            self.go(self.HOME[screen])
-        else:
-            self.unknown(img)
+        screen = self.known(img)
+        if not screen:
+            return self.unknown(img)
+        if screen != "nhà":
+            return self.go(self.HOME[screen])
+        if not self.told:
+            self.log("Đang canh loa ở màn chính. Có người mở tổng tiến công là tool vào xin.")
+        self.told = True
+        if not self.rally.turn(img):
+            self.wait(self.rally.CALM)
+        self.well()
 
     def summary(self):
-        return f"Lần này xin vào {self.rally.joined} tổng tiến công."
+        return f"Lần này xin vào {self.rally.joined} tổng tiến công" + (f", tự gỡ {self.escape.solved} chỗ kẹt." if self.escape.solved else ".")

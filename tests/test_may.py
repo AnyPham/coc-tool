@@ -83,3 +83,15 @@ def test_gia_lap_cai_cho_la_thi_tim_theo_registry(name, monkeypatch, tmp_path):
     monkeypatch.setattr(device.glob, "glob", lambda pattern: [])
     monkeypatch.setattr(device, "installed", lambda root, key, value: [tmp_path] if key == name else [])
     assert device.find_adb() == str(adb)
+
+
+@pytest.mark.parametrize("trung, at, to", [(False, (849, 150), (878, 150)), (False, (450, 1505), (450, 1505)), (False, (700, 100), (700, 76)),
+                                           (False, (700, 160), (700, 185)), (True, (849, 150), (849, 150))])
+def test_bam_trung_nhan_18_thi_doi_ra_ngoai(monkeypatch, trung, at, to):
+    """28/12: nút X của bảng gói quà nằm sát nhãn 18+, bấm trúng nhãn thì game không nhận. Bản Trung không có nhãn này."""
+    monkeypatch.setattr(device, "TRUNG", trung)
+    d = device.Device.__new__(device.Device)
+    d._run = lambda *words: sent.append(words)
+    sent = []
+    d.tap(*at)
+    assert sent == [("shell", "input", "tap", str(to[0]), str(to[1]))]

@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from coc import arrange, climb, formation, guess
+from coc import arrange, climb, formation, guess, learn
 from coc.device import DeviceError
 from coc.vision import Reader, Word
 
@@ -336,6 +336,46 @@ class Play(Taps):
             self.img = self.results.pop(0)
 
 
+class Stuck:
+    """Game giả bị kẹt, vừa là máy vừa là máy đọc chữ. Tắt game mở lại thì về nhà."""
+    def __init__(self, at="lạ", pages={"lạ": ([Word("Màn hình trắng", 450, 700), Word("Không có gì", 450, 800)], {})}):
+        self.at, self.pages, self.taps, self.running, self.closed, self.opened = at, pages, [], True, 0, 0
+
+    def screenshot(self):
+        return np.full((1600, 900, 3), 40, np.uint8)
+
+    def read(self, img):
+        return self.pages.get(self.at, ([], {}))[0]
+
+    def line(self, img):
+        return "", 0
+
+    def front(self):
+        return climb.GAME if self.running else "com.android.launcher3"
+
+    def tap(self, x, y):
+        self.taps.append((x, y))
+        self.at = self.pages.get(self.at, ([], {}))[1].get((x, y), self.at)
+
+    def close(self, package):
+        self.running, self.closed = False, self.closed + 1
+
+    def open(self, package):
+        self.running, self.opened, self.at = True, self.opened + 1, "nhà"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Thời gian giả: chỉ trôi khi tool chờ."""
+    c = type("", (), {"t": 1e9})()
+    c.sleep = lambda seconds: setattr(c, "t", c.t + seconds)
+    now = type("", (), {"time": staticmethod(lambda: c.t), "sleep": staticmethod(c.sleep), "strftime": staticmethod(time.strftime)})
+    monkeypatch.setattr(climb, "time", now)
+    monkeypatch.setattr(learn, "spot", lambda *a: None)   # màn giả không có hình nút X
+    monkeypatch.setattr(learn.Escape.__init__, "__defaults__", (None, lambda: c.t))
+    return c
+
+
 def fake(game, **kw):
     """Climber chơi với game giả; played ghi lại (ải, các cột đặt thú) của từng trận."""
     c = climb.Climber(game, None, log=(lines := []).append, **{"link": 1} | kw)
@@ -603,15 +643,17 @@ def test_thua_du_so_lan_thi_dung():
     assert len(c.played) == 3 and c.done == 0 and "đánh 3 trận chưa qua được ải 21-79" in c.lines[-2]
 
 
-@pytest.mark.parametrize("bad, played", [([0], [1]), ([0, 1], [])])
+@pytest.mark.parametrize("bad, played", [([0], [1]), ([0, 1], [0])])
 def test_doi_sap_mai_khong_khop_thi_doi_doi_khac(bad, played):
-    """23-70: một đội sắp không được là tool dừng hẳn. Giờ thử đội khác, hai đội liền đều hỏng mới dừng."""
+    """23-70: một đội sắp không được là tool dừng hẳn. Giờ thử đội khác, hai đội liền đều hỏng thì tự chữa."""
     c = fake(Play(["thắng"]), rounds=1)
-    real_deploy = c.deploy
+    real_deploy, c.learn = c.deploy, lambda: c.cards.update(CARDS) or bad.clear()   # ghi nhớ lại thẻ thì sắp được
+    bad, c.leave_page = list(bad), c.again   # game giả không có màn nào để thoát ra
     c.deploy = lambda goal: next(iter(goal))[1] not in bad and real_deploy(goal)
     c.run()
     assert [cols for _, cols in c.played] == [[col] for col in played]
-    assert "đổi đội khác" in c.lines[0] and ("đủ số ải" if played else "sắp mãi không khớp") in c.lines[-2]
+    assert "đổi đội khác" in c.lines[0] and "đủ số ải" in c.lines[-2]
+    assert any("Đã chạy lại được nhờ ghi nhớ lại thẻ thú" in t for t in c.lines) == (len(played) > 1 or played == [0]), c.lines
 
 
 def test_tran_tu_bat_dau_khi_chua_xep_xong_thi_van_di_tiep():
@@ -638,15 +680,65 @@ def test_so_ai_doc_nham_thoang_qua_thi_khong_xep():
     assert [stage for stage, _ in c.played] == ["21-74", "21-75"]
 
 
-def test_ket_o_man_la_thi_tat_game_mo_lai_mot_lan(reader):
-    c = climb.Climber(Taps(np.zeros((1600, 900, 3), np.uint8)), reader, log=(lines := []).append)
-    c.device.close, c.wait, closed = lambda package: closed.append(package), lambda seconds: None, []
-    c.seen = time.time() - climb.LONGEST - 1
-    c.unknown(c.device.img)
-    assert closed == [climb.GAME] and "mở lại" in lines[-1] and time.time() - c.seen < 5
-    c.seen = time.time() - climb.LONGEST - 1
-    with pytest.raises(climb.Stop):   # mở lại rồi vẫn kẹt thì mới dừng
-        c.unknown(c.device.img)
+def test_ket_o_man_la_thi_thu_cach_nhe_roi_moi_tat_game_mo_lai(clock):
+    game = Stuck()
+    c = climb.Climber(game, game, log=(lines := []).append)
+    c.wait, c.where = clock.sleep, lambda img: game.at if game.at == "nhà" else None
+    c.rally = type("", (), {"turn": lambda self, img: c.stop(), "mini": lambda self, img: None, "CALM": 4, "joined": 0})()
+    begin = clock.t
+    c.run()
+    assert set(game.taps) - {climb.HOME} == {learn.BLANK, learn.EDGE} and game.closed == game.opened == 1, (game.taps, lines)
+    assert "tự gỡ 1 chỗ kẹt" in lines[-1] and clock.t - begin < 60 + learn.LOADING
+
+
+def test_nut_quen_ma_bam_mai_khong_an_thi_tim_loi_khac(clock):
+    """Màn Thất Bại mà nút Thử Lại đổi chỗ: bấm chục lần không ăn thì tìm nút khác, lần sau nhớ luôn."""
+    game = Stuck("thua", {"thua": ([Word("Thất Bại", 450, 380), Word("Thống Kê Trận", 450, 500), Word("Đóng", 450, 1300)], {(450, 1300): "nhà"})})
+    c = climb.Climber(game, game, log=(lines := []).append)
+    c.wait, c.where = clock.sleep, lambda img: game.at
+    c.rally = type("", (), {"turn": lambda self, img: c.stop(), "mini": lambda self, img: None, "CALM": 4, "joined": 0})()
+    c.run()
+    assert game.at == "nhà" and game.taps[:21] == [climb.RETRY] * 20 + [(450, 1300)], (game.taps, lines)
+
+
+def test_mo_lai_game_thi_man_tung_ket_lai_la_man_quen():
+    """Kẹt ở màn chính, tắt game mở lại rồi thì phải bấm như thường, không được tìm lối khác mãi."""
+    c = climb.Climber(type("", (), {"close": lambda self, package: None})(), None)
+    c.wait, c.where, c.last = lambda seconds: None, lambda img: "nhà", "nhà"
+    c.leave_page()
+    assert c.known(None) is None
+    c.escape.naps = 1   # tìm hết lối, nghỉ một lúc rồi: làm lại như thường
+    assert c.known(None) == "nhà" and c.odd is None
+    c.leave_page()
+    c.reopen()
+    assert c.known(None) == "nhà"
+
+
+def test_chay_vong_vong_khong_danh_duoc_tran_nao_thi_tu_chua(clock):
+    """Màn nào cũng quen, bấm cũng ăn, mà cứ quay vòng: mười phút không đánh được trận nào thì chữa, chữa mãi không được mới dừng."""
+    game = Stuck("màn chính")
+    c = climb.Climber(game, game, log=(lines := []).append)
+    c.wait, c.where = clock.sleep, lambda img: game.at
+    c.go = lambda at: (setattr(game, "at", "bản đồ" if game.at == "màn chính" else "màn chính"), clock.sleep(5))
+    begin = clock.t
+    c.run()
+    assert "mãi không đánh được trận nào" in lines[0] and "nhìn lại từ đầu" in lines[0] and game.closed > 1, lines[:3]
+    assert "Dừng: mãi không đánh được trận nào." in lines[-2] and clock.t - begin > 2 * 3600
+
+
+@pytest.mark.parametrize("fault, cure", [(ValueError("hỏng"), "nhìn lại từ đầu"), (learn.Trouble("không đọc được số ải."), "nhìn lại từ đầu")])
+def test_loi_giua_chung_thi_tu_chua_roi_danh_tiep(fault, cure):
+    c, left = fake(Play(["thắng"] * 2), rounds=2), [1]
+    solve = c.solve
+
+    def broken(team):
+        if left:
+            left.clear()
+            raise fault
+        return solve(team)
+    c.solve = broken
+    c.run()
+    assert c.done == 2 and any(f"Đã chạy lại được nhờ {cure}" in t for t in c.lines) and "tự gỡ 1 chỗ kẹt" in c.lines[-1], c.lines
 
 
 def test_tai_khoan_mo_o_may_khac(reader):
@@ -694,7 +786,7 @@ def test_it_hon_15_con_thi_bam_xac_nhan_roi_cho_vao_tran(reader):
 
 
 @pytest.mark.parametrize("times, done", [(3, 1), (99, 0)])
-@pytest.mark.parametrize("fault", [DeviceError, MemoryError])
+@pytest.mark.parametrize("fault", [DeviceError, MemoryError, lambda text: RuntimeError(f"{text} Failed to allocate memory for requested buffer")])
 def test_gia_lap_dung_hinh_hay_het_bo_nho_thi_thu_lai(fault, times, done):
     game = Play(["thắng"])
     c, left = fake(game, rounds=1), [times]
@@ -718,7 +810,7 @@ def test_man_la_thi_khong_mo_hop_hay_nang_cap(text, press):
     c = climb.Climber(Taps(img), words, log=[].append)
     c.wait, c.seen = lambda seconds: None, time.time() - 20
     c.unknown(img)
-    assert c.device.at == ([(450, 1400)] if press else [])
+    assert c.device.at == [(450, 1400) if press else learn.BLANK]
 
 
 def test_game_bi_tat_thi_tu_mo_lai(reader):
@@ -731,7 +823,7 @@ def test_game_bi_tat_thi_tu_mo_lai(reader):
 
 
 @pytest.mark.parametrize("name, button", [("thang", climb.NEXT), ("thua", climb.RETRY), ("ban-do", climb.MAP),
-                                          ("man-chinh", climb.HOME), ("mo-rong", climb.FOLD), ("mo-khoa", climb.CLOSE)])
+                                          ("man-chinh", climb.HOME), ("mo-rong", learn.FOLD), ("mo-khoa", climb.CLOSE)])
 def test_mo_tool_giua_chung_thi_tu_di_tiep(name, button, reader):
     c = climb.Climber(Taps(real(name)), reader)
     c.wait, c.seen, c.cross = lambda seconds: None, time.time() - 20, time.time() - 3

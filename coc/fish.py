@@ -15,9 +15,9 @@ import cv2
 import numpy as np
 
 from .ban import keys
-from .climb import CLOSE, CROSS, GAME, GO_ON, SIZE, system_notice
-from .device import DeviceError
+from .climb import CLOSE, GAME, SIZE, system_notice
 from .engine import Stop, green_button
+from .learn import CROSS, GO_ON, Escape
 from .vision import Word, find, plain
 
 TITLE = "Thi Câu Cá|Fishing Contest"
@@ -30,6 +30,7 @@ SPEED = 296                 # điểm ảnh mỗi giây
 LAG = 0.09                  # từ lúc bấm tới lúc thấy kết quả, tool tự đo lại trong lúc câu
 AIM = 0.2                   # nhắm sớm hơn chính giữa bao nhiêu phần của vùng vàng
 STUCK, LOST = 60, 240       # quá chừng này giây một khúc không đổi, hoặc không thấy màn câu cá, là kẹt
+AGAIN = 4                   # mở lại game liền mấy lần mà chưa câu thêm được con nào thì thôi
 RECORDS = {"máy chủ": ("maychu", "server"), "cá nhân": ("canhan", "personal"), "đội": ("doi", "team")}
 RECORDS = {kind: (*words, *keys(kind)) for kind, words in RECORDS.items()}
 FISH = ["Cá Bốc Mùi", "Cá Đao", "Cá Ngừ Xanh", "Cá Mập Búa", "Cá Sư Tử", "Cá Heo", "Cá Đuối Đỏ", "Cá Mập Giày", "Cá Mập Voi",
@@ -140,7 +141,8 @@ class Fisher:
         self.seen, self.acted, self.peek, self.x_since = 0, 0, 0, None   # lúc cuối thấy màn câu cá, lúc cuối bấm, xem game còn mở, nút X hiện
         self.now, self.rods, self.shown = None, None, None   # hệ số nhân trong game; số cần theo phép trừ; số cần đọc lần trước
         self.open, self.void, self.shut = False, 0, 0   # đang câu dở; số lần thả cần không được, số lần đóng bảng chưa được
-        self.gift_at, self.gifts, self.rescued = 0, 0, False   # từ lần câu nào thì ngó lại quà; số mốc vừa nhận; đã mở lại game
+        self.gift_at, self.gifts, self.rescued = 0, 0, 0   # từ lần câu nào thì ngó lại quà; số mốc vừa nhận; đã mở lại game mấy lần
+        self.escape = Escape(self, self.rescue, lambda: time.perf_counter())   # tự gỡ màn lạ và ghi nhớ, xem learn.py
         self.lags, self.hits, self.misses = [], 0, 0
         self.done, self.lost, self.lost_row = 0, 0, 0
         self.catch, self.records, self.best = Counter(), Counter(), (0, "")
@@ -165,18 +167,19 @@ class Fisher:
         self.acted = time.perf_counter()
 
     def run(self):
-        self.seen, failed = time.perf_counter(), 0
+        self.seen = self.escape.opened = time.perf_counter()
+        failed = 0
         try:
             while True:
                 self.check()
                 try:
                     self.step(self.device.screenshot())
                     failed = 0
-                except (DeviceError, cv2.error, MemoryError) as e:   # giả lập đứng hình: chờ rồi thử lại
+                except Stop:
+                    raise
+                except Exception as e:   # giả lập khựng, hay lỗi chưa lường tới: tự chữa rồi câu tiếp
                     failed += 1
-                    if failed > 15:
-                        raise Stop(str(e))
-                    self.wait(3)
+                    self.escape.caught(e, failed, {"nhìn lại từ đầu": lambda: None, "tắt game mở lại": self.rescue})
         except Stop as e:
             self.log("Đã dừng." if self.stopped else f"Dừng: {e}")
         self.log(self.summary())
@@ -188,6 +191,7 @@ class Fisher:
         if not state:
             return self.other(img)
         self.shut, self.x_since, self.starting = 0, None, 0
+        self.escape.home()
         if state == "xanh":
             self.cast(img)
         elif now - self.since > STUCK:
@@ -203,12 +207,12 @@ class Fisher:
         self.seen = self.acted = time.perf_counter()
 
     def rescue(self):
-        """Kẹt: tắt game mở lại một lần, vẫn kẹt thì dừng."""
-        if self.rescued:
+        """Kẹt: tắt game mở lại, mấy lần liền vẫn chưa câu được thì dừng."""
+        if self.rescued >= AGAIN:
             raise Stop("màn hình lạ, chưa biết xử lý.")
         self.log("Bị kẹt, tool tắt game rồi mở lại.")
         self.device.close(GAME)
-        self.rescued, self.inside, self.open, self.state, self.shut = True, False, False, None, 0
+        self.rescued, self.inside, self.open, self.state, self.shut, self.peek = self.rescued + 1, False, False, None, 0, 0
         self.wait(3)
         self.seen = time.perf_counter()
 
@@ -457,7 +461,8 @@ class Fisher:
 
     def note(self, name, kg, kind, color):
         gift = not name and kg is None
-        self.open, self.rescued = False, False
+        self.open, self.rescued = False, 0
+        self.escape.well()
         self.done, self.lost_row = self.done + 1, 0
         self.catch["quà" if gift else color] += 1
         left = "" if self.rods is None else f", còn {self.rods} cần"
@@ -485,16 +490,17 @@ class Fisher:
         if now - self.acted < 1.5:   # đang chuyển cảnh hoặc chớp sáng
             return self.wait(0.1)
         quiet = now - self.seen
-        if quiet > LOST:
+        if now - max(self.seen, self.escape.alive) > LOST:   # alive: game đang tải bản mới, tắt đi là phải tải lại từ đầu
             return self.rescue()
         if quiet > 8 and now > self.peek:
             self.inside, self.peek = False, now + 10
             if self.device.front() not in (GAME, None):
                 self.log("Game chưa mở, tool tự mở.")
                 self.device.open(GAME)
+                self.peek += self.escape.opening()
                 return self.wait(5)
         if not upright:
-            if quiet > 60:
+            if now - max(self.seen, self.escape.opened) > 60:
                 raise Stop("Câu cá cần giả lập để màn hình dọc 900x1600.")
             return self.wait(1)
         at = self.gifts < 25 and self.claim and prize(img)
@@ -509,13 +515,12 @@ class Fisher:
             at = PINBALL
         elif self.label(img, (200, 1452, 460, 1502), "Triển Khai"):   # màn xếp đội hình
             at = BACK
-        elif quiet > 10:
-            words = self.reader.read(img)
-            word = green_button(img, words, GO_ON) or find(words, "Chạm điểm bất kì để tiếp tục|Chạm để tiếp tục|Chạm để đóng")
-            at = word and (int(word.x), int(word.y))
+        elif self.escape.turn(img, max(self.seen, self.acted)):
+            return None
         if at:
+            self.escape.home()
             return self.go(at)
-        self.wait(0.3 if quiet < 10 else 1.5)
+        self.wait(0.3 if quiet < 10 else 1)
 
     def leave(self, img, now):
         """Màn có nút X: chờ hiện đủ rồi mới đóng. Đúng là màn câu cá thì không đóng, X ở đó là thoát sự kiện."""

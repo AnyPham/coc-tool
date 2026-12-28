@@ -10,6 +10,9 @@ man-la*.png
 doi-hinh/chuong-*.json
 doi-hinh/khac-*.json
 
+# sổ tự học: có chữ đọc từ màn hình, lẫn cả tên người chơi khác
+doi-hinh/kinh-nghiem*
+
 # bản sao lưu cũ trên máy, từ nay đã có git
 .luu/
 
