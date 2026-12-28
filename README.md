@@ -1,54 +1,107 @@
 # COC Tool
 
-Tool tự chơi Clash of Critters (Chiến Thú Hỗn Chiến) trên giả lập Android, chạy trên Windows. Hai bản game dùng chung một bộ mã:
+Tool tự chơi game **Chiến Thú Hỗn Chiến (Clash of Critters)** trên máy tính Windows. Bạn mở game, bấm **Bắt đầu**, tool chơi thay bạn: chạy ải, vào tổng tiến công, tìm cổ vật, câu cá.
 
-| Bấm đúp | Game | Giả lập đã thử |
-|---|---|---|
-| `chay.bat` | bản Việt | LDPlayer 14 |
-| `chay-trung.bat` | bản Trung | MuMu |
+### 👉 [Bấm vào đây để tải tool](https://github.com/AnyPham/coc-tool/archive/refs/heads/main.zip)
 
-## Dùng trên máy khác
+> ⚠️ Tool bấm thay người chơi nên nhà phát hành **có thể khóa tài khoản**. Bạn nên thử bằng tài khoản phụ trước.
 
-1. Bấm **Code → Download ZIP** ở trang này rồi giải nén.
-2. Cài giả lập, cài game, đăng nhập tài khoản game. Trong phần Cài đặt của giả lập:
-   - Màn hình dọc **900 x 1600**, DPI 240.
-   - Mục Khác, phần gỡ lỗi ADB: chọn kết nối cục bộ (local).
-3. Bấm đúp `chay.bat` hoặc `chay-trung.bat`. Lần đầu nó tự cài Python 3.12 và thư viện, mất vài phút. Từ lần sau là mở luôn.
-4. Chọn tool bên trái rồi bấm **Bắt đầu**.
+## Cài lần đầu
 
-Cần Windows 10/11 bản 64-bit và có mạng. Máy 8 GB RAM thì chỉ nên mở một giả lập.
+Chỉ làm một lần. Máy cần Windows 10 hoặc 11, có mạng, RAM từ 8 GB.
 
-Game chỉ cho đăng nhập một nơi: mở ở máy này thì máy kia bị thoát, tool ở máy kia sẽ tự dừng.
+### Bước 1. Cài giả lập và game
 
-## Các tool
+Giả lập là phần mềm để chơi game điện thoại trên máy tính.
 
-| Tool | Làm gì | Bản Việt | Bản Trung |
-|---|---|---|---|
-| Tìm cổ vật | Chạy lượt săn cổ vật, có món phá kỷ lục thì gặp Zobo là rút lui | đã chạy thật | chỉ xem, chưa cho bấm |
-| Chạy ải | Tự sắp đội hình theo critterformations.com rồi đánh, thua thì đổi đội | đã chạy thật | đã chạy thật |
-| Tổng tiến công | Canh loa báo rồi vào xin tham gia. Bật "Chạy song song" ở Chạy ải để làm cả hai | đã chạy thật | đã chạy thật |
-| Câu cá | Thả cần, canh vùng vàng và kéo ở Cuộc Thi Câu Cá | mới thử bằng ảnh và video | khóa |
+1. Tải và cài [LDPlayer](https://www.ldplayer.net/).
+2. Mở LDPlayer, vào CH Play cài game [Chiến Thú Hỗn Chiến](https://play.google.com/store/apps/details?id=com.farlightgames.pgame.gp.vn).
+3. Mở game và đăng nhập.
 
-Tool không bấm nút có giá tiền. Nhưng đây vẫn là tool tự bấm thay người, nhà phát hành có thể khóa tài khoản.
+### Bước 2. Chỉnh LDPlayer
 
-## Trí nhớ của tool
+Bấm nút bánh răng ⚙️ của LDPlayer để mở **Cài Đặt**, rồi chỉnh đúng hai chỗ này.
 
-Đội nào thắng, thua ở ải nào và chỗ của từng thẻ thú nằm trong `doi-hinh/da-hoc*.json` và `doi-hinh/nho-the*.json` (đuôi `-trung` là của bản Trung), nên sang máy khác không phải học lại. Đổi tài khoản thì tool tự biết và học lại thẻ.
+**Màn hình:** vào **Hiển thị**, chọn **Ngang**, chọn **1600 x 900 (DPI 240)**, bấm **Lưu**. Vào game thì màn hình tự xoay dọc.
 
-Nhật ký lần chạy gần nhất ở `nhat-ky.txt`.
+<img src="huong-dan/ldplayer-hien-thi.png" width="620" alt="Mục Hiển thị trong Cài Đặt của LDPlayer">
 
-## Mã nguồn
+**Cho phép tool điều khiển:** vào **Mục khác**, kéo xuống, ở dòng **Debug ADB** chọn **Bật kết nối local**, bấm **Lưu**.
+
+<img src="huong-dan/ldplayer-adb.png" width="620" alt="Mục khác trong Cài Đặt của LDPlayer">
+
+Xong thì tắt LDPlayer rồi mở lại.
+
+### Bước 3. Tải tool
+
+1. [Bấm vào đây để tải](https://github.com/AnyPham/coc-tool/archive/refs/heads/main.zip). Bạn sẽ có tệp `coc-tool-main.zip`.
+2. Bấm chuột phải vào tệp đó, chọn **Extract All** (Giải nén tất cả).
+
+### Bước 4. Mở tool
+
+Vào thư mục vừa giải nén, bấm đúp **`chay.bat`**.
+
+- Lần đầu tool tự cài những thứ nó cần, mất vài phút. Cửa sổ đen bảo bấm phím thì bấm một phím bất kỳ để nó cài tiếp.
+- Windows hỏi có muốn chạy tệp này không thì bấm **Run**.
+
+## Mỗi lần chơi
+
+Mở LDPlayer, vào game, bấm đúp **`chay.bat`**, rồi làm theo số trên hình:
+
+<img src="huong-dan/cua-so.png" width="560" alt="Cửa sổ COC Tool">
+
+1. Chọn tool.
+2. Chỉnh nếu muốn, không thì để nguyên.
+3. Bấm **Bắt đầu**.
+4. Muốn nghỉ thì bấm **Dừng**.
+5. Xem tool đang làm gì ở ô này.
+
+Tool đang chạy thì đừng bấm vào game. Bạn vẫn làm việc khác trên máy được, cửa sổ game bị che cũng không sao.
+
+## Từng tool làm gì
+
+**Chạy ải.** Tự xếp đội hình rồi đánh hết ải này tới ải khác, thua thì đổi đội. Muốn vừa chạy ải vừa vào tổng tiến công thì bật **Chạy song song**.
+
+**Tổng tiến công.** Chờ ở màn chính, thấy loa báo là vào xin tham gia.
+
+**Tìm cổ vật.** Tự đi săn cổ vật, được món phá kỷ lục thì rút lui để giữ. Trước khi bấm Bắt đầu, bạn mở sẵn màn **Phiêu Lưu Cổ Vật** và tắt công tắc **Chỉ xem, không bấm**.
+
+**Câu cá.** Tự thả cần và kéo cá khi có sự kiện Cuộc Thi Câu Cá. Tool này mới thử bằng ảnh và video, chưa câu thật.
+
+Tool không bấm nút nào có giá tiền.
+
+## Gặp trục trặc
+
+| Bạn thấy | Làm gì |
+|---|---|
+| Ô trên cùng ghi **Chưa thấy giả lập** | Mở LDPlayer, xem lại phần **Debug ADB** ở bước 2, rồi bấm **Làm mới** |
+| Tool đòi màn hình dọc **900x1600** | Xem lại phần **Hiển thị** ở bước 2 |
+| Tool báo tài khoản vừa mở ở **máy khác** | Game chỉ cho chơi ở một nơi. Thoát game ở máy kia rồi bấm **Bắt đầu** |
+| Lần đầu cài bị lỗi | Kiểm tra mạng, rồi bấm đúp `chay.bat` lần nữa |
+| Máy chậm | Tắt bớt phần mềm khác. Máy 8 GB RAM chỉ nên mở một giả lập |
+| Tool dừng mà không rõ vì sao | Mở tệp `nhat-ky.txt`, xem mấy dòng cuối |
+
+## Chơi bản Trung Quốc
+
+Dùng giả lập [MuMu](https://www.mumuplayer.com/), chỉnh màn hình 1600 x 900 (DPI 240) và ADB giống bước 2, rồi bấm đúp **`chay-trung.bat`** thay cho `chay.bat`. Bản này hiện chạy được **Chạy ải** và **Tổng tiến công**.
+
+<details>
+<summary><b>Dành cho người biết lập trình</b></summary>
+
+Viết bằng Python 3.12: chụp màn hình và bấm qua ADB, đọc chữ bằng RapidOCR, nhận hình bằng OpenCV.
 
 | Tệp | Việc |
 |---|---|
 | `app.py` | cửa sổ chính |
-| `coc/tools.py` | danh sách tool, muốn thêm tool mới thì thêm vào đây |
-| `coc/climb.py`, `arrange.py`, `guess.py`, `formation.py` | chạy ải: vòng chính, kéo thú vào ô, chọn đội, tải đội hình |
+| `coc/tools.py` | danh sách tool, thêm tool mới ở đây |
+| `coc/climb.py`, `arrange.py`, `guess.py`, `formation.py` | chạy ải: vòng chính, kéo thú vào ô, chọn đội, tải đội hình từ critterformations.com |
 | `coc/rally.py` | tổng tiến công |
 | `coc/engine.py`, `codex.py`, `fast.py` | tìm cổ vật |
 | `coc/fish.py` | câu cá |
 | `coc/device.py`, `vision.py`, `faces.py` | chụp và bấm giả lập, đọc chữ, nhận mặt thú |
 | `kich-ban/` | luật tìm cổ vật và chữ tiếng Trung |
+
+Tool nhớ đội nào thắng, thua ở ải nào trong `doi-hinh/da-hoc*.json`, nhớ chỗ từng thẻ thú trong `doi-hinh/nho-the*.json` (đuôi `-trung` là của bản Trung). Chép hai tệp này sang máy khác thì khỏi học lại.
 
 Bài thử nằm trong `tests/`, chỉ có khi tải bằng `git clone`:
 
@@ -56,3 +109,5 @@ Bài thử nằm trong `tests/`, chỉ có khi tải bằng `git clone`:
 .venv\Scripts\python -m pip install pytest
 .venv\Scripts\python -m pytest
 ```
+
+</details>
