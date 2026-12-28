@@ -15,7 +15,7 @@ if "--trung" in sys.argv:   # chay-trung.bat, phải đặt trước khi nạp c
     os.environ["COC_BAN"] = "trung"
 
 from coc.ban import CHECKED, MARK, TRUNG
-from coc.device import Device, DeviceError, ld_index, mumu_index, why_none
+from coc.device import Device, DeviceError, asleep, ld_index, mumu_index, set_up_ld, why_none
 from coc.tools import TOOLS
 from coc.vision import Reader
 
@@ -47,6 +47,7 @@ class App(ctk.CTk):
         self.geometry(f"660x700+{self.winfo_screenwidth() // 2 if TRUNG else 60}+20")   # mở cả hai bản thì hai cửa sổ nằm cạnh nhau
         self.minsize(620, 540)
         self.logs, self.thread, self.runner, self.halt, self.reader = queue.Queue(), None, None, False, None
+        self.found = None   # LDPlayer vừa được tự chỉnh xong, chờ ghi lên ô chọn
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
@@ -61,7 +62,7 @@ class App(ctk.CTk):
         top.pack(fill="x", padx=14, pady=6)
         self.device = ctk.CTkComboBox(top, values=[], state="readonly", width=270)
         self.device.pack(side="left", padx=12, pady=12)
-        ctk.CTkButton(top, text="Làm mới", width=100, fg_color=LINE, command=self.refresh).pack(side="right", padx=12)
+        ctk.CTkButton(top, text="Làm mới", width=100, fg_color=LINE, command=self.look).pack(side="right", padx=12)
 
         place = ctk.CTkFrame(self.main, fg_color="transparent")   # chỗ hiện bảng cài đặt của tool đang chọn
         place.pack(fill="x", padx=14, pady=6)
@@ -85,7 +86,7 @@ class App(ctk.CTk):
         self.out.pack(fill="both", expand=True, padx=14, pady=6)
 
         self.choose(next(t for t in TOOLS if not TRUNG or t.name in CHECKED))   # bản Trung có tool còn khóa, đừng mở sẵn tool đó
-        self.refresh()
+        self.look()
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(150, self.poll)
 
@@ -146,7 +147,7 @@ class App(ctk.CTk):
             pass
 
     def refresh(self):
-        """Chọn sẵn giả lập có game của bản này, vì có khi hai giả lập cùng mở, mỗi máy chơi một bản."""
+        """Chọn sẵn giả lập có game của bản này, vì có khi hai giả lập cùng mở, mỗi máy chơi một bản. Không có thì trả về lý do."""
         fit, why = {}, None
         try:
             fit = {serial: Device(serial).fit() for serial in Device.list()}
@@ -155,14 +156,18 @@ class App(ctk.CTk):
         found = sorted(fit, key=fit.get, reverse=True)
         self.device.configure(values=found)
         self.device.set(found[0] if found and fit[found[0]] else NO_DEVICE)
-        if self.device.get() == NO_DEVICE:
-            self.say(why or why_none(bool(found)))
+        return (why or why_none(found)) if self.device.get() == NO_DEVICE else None
+
+    def look(self):
+        if why := self.refresh():
+            self.say(why)
 
     def start(self):
+        why = None
         if self.device.get() == NO_DEVICE or not Device(self.device.get()).fit():   # giả lập tắt rồi, hay chỗ đó giờ là máy khác
-            self.refresh()
-        if self.device.get() == NO_DEVICE:
-            return
+            why = self.refresh()
+        if why and not asleep(self.device.cget("values")):
+            return self.say(why)
         try:
             values = self.values()
         except ValueError as e:
@@ -171,11 +176,19 @@ class App(ctk.CTk):
         self.stop_btn.configure(state="normal")
         self.runner, self.halt = None, False
         self.say(f"--- {self.tool.name} ---", "w")
-        self.thread = threading.Thread(target=self.work, args=(self.tool, self.device.get(), values), daemon=True)
+        self.thread = threading.Thread(target=self.work, args=(self.tool, None if why else self.device.get(), values), daemon=True)
         self.thread.start()
 
     def work(self, tool, serial, values):
         try:
+            if not TRUNG:   # MuMu thì không tự mở lại, vì vào lại game bản Trung là phải gõ mật khẩu
+                old, serial = serial, set_up_ld(serial, self.logs.put, lambda: self.halt)
+                if not self.halt and (not serial or serial != old and not Device(serial).fit()):
+                    return self.logs.put(why_none([serial] if serial else []))
+                if serial != old:
+                    self.found = serial
+            if self.halt:
+                return self.logs.put("Đã dừng.")
             with only_one(serial):
                 self.reader = self.reader or Reader()
                 self.runner = tool.make(Device(serial), self.reader, self.logs.put, values)
@@ -192,6 +205,10 @@ class App(ctk.CTk):
     def poll(self):
         while not self.logs.empty():
             self.say(self.logs.get())
+        if self.found:
+            self.device.configure(values=[self.found])
+            self.device.set(self.found)
+            self.found = None
         if self.thread and not self.thread.is_alive() and self.logs.empty():
             self.thread = None
             self.start_btn.configure(state="normal")

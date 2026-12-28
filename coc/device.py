@@ -1,12 +1,14 @@
 """Nói chuyện với giả lập: chụp màn hình và bấm."""
 import ctypes
 import glob
+import json
 import re
 import socket
 import subprocess
 import time
 import winreg
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
@@ -14,7 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .ban import GAME, OTHER, TRUNG
+from .ban import GAME, HERE, OTHER, TRUNG
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -39,6 +41,10 @@ class DeviceError(Exception):
 
 
 MUMU_PORT = 16384   # cổng ADB của máy MuMu số 0, mỗi máy sau cộng thêm 32
+LD_VM = "Ld9BoxSVC.exe", "Ld9BoxHeadless.exe", "LdVBoxSVC.exe", "LdVBoxHeadless.exe"   # máy ảo chạy ngầm của LDPlayer, tắt sau cửa sổ vài giây
+LD_SETTINGS = {"basicSettings.adbDebug": 1, "advancedSettings.resolution": {"width": 1600, "height": 900}, "advancedSettings.resolutionDpi": 240}
+BY_HAND = ("tool không tự chỉnh LDPlayer được. Bạn vào Cài Đặt của LDPlayer: mục Hiển thị chọn Ngang, 1600 x 900 (DPI 240); "
+           "vào Mục khác, dòng Debug ADB chọn Bật kết nối local. Bấm Lưu, mở lại LDPlayer rồi bấm Bắt đầu lại.")
 
 
 def installed(root, name, value):
@@ -71,9 +77,9 @@ def running(*names):
 
 def find_ld():
     """Thư mục LDPlayer: máy đang mở trước, rồi mới tới các bản đã cài. None nếu không có."""
-    ready = [Path(p).parent for drive in "ECD" for p in glob.glob(drive + ":/LDPlayer/*/adb.exe")] + installed(r"Software\XuanZhi", "LDPlayer", "InstallDir")
+    ready = [Path(p).parent for drive in "ECD" for p in glob.glob(drive + ":/LDPlayer/*/dnplayer.exe")] + installed(r"Software\XuanZhi", "LDPlayer", "InstallDir")
     found = [p.parent for p in running("dnplayer.exe")] + sorted(ready, key=lambda p: "LDPlayer9" not in str(p))
-    return next((p for p in found if (p / "adb.exe").exists()), None)
+    return next((p for p in found if (p / "dnplayer.exe").exists()), None)
 
 
 def find_mumu():
@@ -86,20 +92,24 @@ def find_mumu():
 
 
 def find_adb():
-    if folder := find_ld():
-        return str(folder / "adb.exe")
-    if folder := find_mumu():
-        return str(folder / "nx_main" / "adb.exe")
-    raise DeviceError(why_none(False))
+    """adb.exe của giả lập, giả lập không có thì dùng bản kèm trong tệp tải về."""
+    for find in find_ld, lambda: (mumu := find_mumu()) and mumu / "nx_main", lambda: HERE / "adb":
+        if (folder := find()) and (folder / "adb.exe").exists():
+            return str(folder / "adb.exe")
+    raise DeviceError(why_none([]))
+
+
+def asleep(seen):
+    """LDPlayer đang mở mà không có trong các máy ADB thấy: chưa bật Debug ADB, hoặc còn đang khởi động. Bấm Bắt đầu thì set_up_ld lo."""
+    return not TRUNG and all(mumu_index(s) is not None for s in seen) and bool(running("dnplayer.exe"))
 
 
 def why_none(seen):
-    """Không có giả lập nào dùng được thì nói vì sao và phải làm gì. seen: ADB có thấy giả lập nào không."""
+    """Không có giả lập nào dùng được thì nói vì sao và phải làm gì. seen là các máy ADB thấy."""
+    if asleep(seen):
+        return "LDPlayer đang mở nhưng chưa bật Debug ADB. Bấm Bắt đầu là tool tự bật giúp."
     if seen:
         return f"Giả lập đang mở chưa có game bản {'Trung' if TRUNG else 'Việt'}. Mở đúng giả lập có game đó rồi bấm Bắt đầu lại."
-    if running("dnplayer.exe") and not TRUNG:
-        return ("LDPlayer đang mở nhưng chưa cho tool điều khiển. Vào Cài Đặt của LDPlayer, chọn Mục khác, dòng Debug ADB chọn Bật kết nối local, "
-                "bấm Lưu, mở lại LDPlayer rồi bấm Bắt đầu lại.")
     if running("MuMuNxDevice.exe") and TRUNG:
         return ("MuMu đang mở nhưng chưa cho tool điều khiển. Vào Device Settings, chọn Developer options, dòng ADB debug chọn Enable local connection, "
                 "bấm Restart Device rồi bấm Bắt đầu lại.")
@@ -117,10 +127,114 @@ def ld_index(serial):
     return (int(re.search(r"\d+$", serial)[0]) - 5554) // 2
 
 
+def ld_names(index):
+    """Các địa chỉ ADB của máy LDPlayer số index."""
+    return f"emulator-{5554 + 2 * index}", f"127.0.0.1:{5555 + 2 * index}", f"127.0.0.2:{5555 + 2 * index}"
+
+
+LD_PORTS = range(5555, 5563, 2)   # tìm 4 máy LDPlayer đầu
+LD_ALL = {name for index in range(len(LD_PORTS)) for name in ld_names(index)}
+
+
 def _open(port, host="127.0.0.1"):
     with socket.socket() as s:
         s.settimeout(0.3)
         return s.connect_ex((host, port)) == 0
+
+
+def _listening(ports, host="127.0.0.1"):
+    """Những cổng đang có chương trình nghe, hỏi cùng lúc cho nhanh."""
+    with ThreadPoolExecutor() as pool:
+        return [port for port, on in zip(ports, pool.map(lambda port: _open(port, host), ports)) if on]
+
+
+def ldconsole(folder, *args):
+    out = subprocess.run([folder / "ldconsole.exe", *args], capture_output=True, timeout=30, creationflags=NO_WINDOW)
+    return out.stdout.decode("utf-8", "replace")
+
+
+def ld_machines(folder):
+    """Các máy LDPlayer: {số thứ tự: (Android chạy chưa, mã tiến trình, rộng, cao)}, máy đang tắt thì mã tiến trình là -1."""
+    rows = [line.split(",") for line in ldconsole(folder, "list2").splitlines()]
+    return {int(r[0]): (r[-6] == "1", int(r[-5]), int(r[-3]), int(r[-2])) for r in rows if len(r) > 9}
+
+
+def set_up_ld(serial, say, halted):
+    """LDPlayer mới cài thì chưa bật Debug ADB, màn hình cũng chưa đúng cỡ: tự chỉnh rồi mở lại, người dùng khỏi phải vào Cài Đặt.
+
+    serial là địa chỉ ADB của máy, None nếu ADB chưa thấy máy nào. Trả về địa chỉ dùng được, None nếu LDPlayer không mở hay người dùng bấm Dừng.
+    """
+    folder, on = find_ld(), {}
+    with suppress(OSError, ValueError, subprocess.TimeoutExpired):   # bản LDPlayer lạ thì không hỏi được, ADB thấy máy là cứ chơi
+        on = {i: m for i, m in ld_machines(folder).items() if m[1] > 0} if folder else {}
+    index = next((i for i in on if serial in (None, *ld_names(i))), None)
+    if index is None:
+        if not serial and asleep([]):
+            raise DeviceError(BY_HAND)
+        return serial   # đang chơi trên MuMu
+    homes = folder / "vms", *installed(r"Software\XuanZhi", folder.name, "DataDir")
+    file = next((f for f in (home / "config" / f"leidian{index}.config" for home in homes) if f.exists()), None)
+
+    def settings():
+        return json.loads(file.read_text("utf-8-sig"))
+
+    def machine():
+        with suppress(OSError, ValueError, subprocess.TimeoutExpired):   # đang bận thì lát hỏi lại
+            return ld_machines(folder)[index]
+        return False, 0, 0, 0
+
+    def seen():
+        with suppress(DeviceError, OSError, subprocess.TimeoutExpired):
+            return next((s for s in Device.list() if s in ld_names(index)), None)
+
+    def fits(m):
+        return {*m[2:]} == {1600, 900}
+
+    def up():
+        with suppress(DeviceError):   # đang khởi động thì chưa trả lời được
+            return (at := seen()) and fits(machine()) and Device(at).front() and at
+
+    def off():
+        return machine()[1] < 0 and (len(on) > 1 or not running(*LD_VM))
+
+    def wait(seconds, done, stop=halted):
+        end = time.time() + seconds
+        while not (ok := done()) and time.time() < end and not stop():
+            time.sleep(1.5)
+        return ok
+
+    good, patience = fits(on[index]), 0
+    with suppress(OSError, ValueError, AttributeError):
+        if good and settings().get("basicSettings.adbDebug"):   # bật Debug ADB rồi mà chưa thấy: có khi LDPlayer chỉ đang khởi động
+            patience = 15 if on[index][0] else 90
+    at = wait(patience, seen)
+    if halted() or good and at:
+        return at
+    if not file:
+        raise DeviceError(BY_HAND)
+    say(f"LDPlayer {'chưa cho tool nối vào' if good else 'chưa để màn hình 1600 x 900'}. Tool tự chỉnh rồi mở lại LDPlayer và game, chừng 1 phút.")
+    for turn in range(2):   # có khi LDPlayer lên mà quên mở cổng ADB, mở lại lần nữa là được
+        if turn:
+            say("LDPlayer lên rồi mà chưa nối được, tool mở lại lần nữa.")
+        ldconsole(folder, "quit", "--index", str(index))
+        if not wait(40, off, lambda: False):   # chưa tắt hẳn mà ghi thì LDPlayer ghi đè mất, chưa tắt hẳn mà mở lại thì nó không mở cổng ADB
+            break
+        time.sleep(2)
+        saved = False
+        with suppress(OSError, ValueError):
+            tmp = file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(settings() | LD_SETTINGS, ensure_ascii=False, indent=4), "utf-8")
+            tmp.replace(file)
+            saved = True
+        ldconsole(folder, "launchex", "--index", str(index), "--packagename", GAME)   # bấm Dừng giữa chừng thì cũng mở lại cho người dùng
+        if not saved:
+            break
+        wait(150, lambda: machine()[0])
+        if wait(45, seen) or halted():   # thấy cổng rồi thì chỉ còn chờ Android lên hẳn
+            if (at := wait(120, up)) or halted():
+                return at or None
+            break
+    raise DeviceError(BY_HAND)
 
 
 @lru_cache(maxsize=None)
@@ -141,9 +255,7 @@ class Grabber:
 
     def __init__(self, folder, serial, turn):
         index = ld_index(serial)
-        out = subprocess.run([folder / "ldconsole.exe", "list2"], capture_output=True, timeout=15, creationflags=NO_WINDOW)
-        rows = [line.split(",") for line in out.stdout.decode("utf-8", "replace").splitlines()]
-        pid, _, width, height, _ = map(int, next(row for row in rows if row[0] == str(index))[-5:])
+        _, pid, width, height = ld_machines(folder)[index]
         self.size, self.turn = (height, width), self.TURN.get(turn)
         self.at = _window(str(folder / "ldopengl64.dll"), index, pid)
         self.cap = ctypes.WINFUNCTYPE(ctypes.c_void_p)(1, "cap")
@@ -199,21 +311,24 @@ class Device:
         adb = adb or find_adb()
 
         def call(*args):
-            return subprocess.run([adb, *args], capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW).stdout
+            with suppress(subprocess.TimeoutExpired):   # máy đang đơ thì coi như không trả lời
+                return subprocess.run([adb, *args], capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW).stdout
+            return ""
 
         def ready():
             return [l.split("\t")[0] for l in call("devices").splitlines() if l.endswith("\tdevice")]
 
-        mumu = [port for port in (range(MUMU_PORT, MUMU_PORT + 4 * 32, 32) if find_mumu() else ()) if _open(port)]
+        mumu = _listening(range(MUMU_PORT, MUMU_PORT + 4 * 32, 32)) if find_mumu() else []
         for port in mumu:   # MuMu không tự hiện, phải gọi nối
             call("connect", f"127.0.0.1:{port}")
         found = ready()
-        if mumu:
-            # MuMu nghe cả ở 127.0.0.1:5555 là chỗ của LDPlayer, nên emulator-5554 lúc là LDPlayer, lúc lại là MuMu.
-            # LDPlayer nghe ở mọi địa chỉ, gọi nó qua 127.0.0.2 thì không lẫn được.
-            ports = [int(s[9:]) + 1 for s in found if s.startswith("emulator-")]
-            sure = {f"127.0.0.2:{port}" for port in ports if _open(port, "127.0.0.2")}
-            for serial in sure:
+        # LDPlayer thì adb chỉ tự dò lúc adb vừa chạy và trong một phút sau khi mất nối, mở trễ hơn cũng phải gọi.
+        # MuMu nghe cả ở 127.0.0.1:5555 là chỗ của LDPlayer, nên emulator-5554 lúc là LDPlayer, lúc lại là MuMu.
+        # LDPlayer nghe ở mọi địa chỉ, gọi nó qua 127.0.0.2 thì không lẫn được.
+        if len(running("dnplayer.exe")) > (0 if mumu else sum(s in LD_ALL for s in found)):
+            near = set() if mumu else {f"127.0.0.1:{port}" for port in _listening(LD_PORTS)}   # phòng khi có bản LDPlayer chỉ nghe ở 127.0.0.1
+            sure = {f"127.0.0.2:{port}" for port in _listening(LD_PORTS, "127.0.0.2")} or near
+            for serial in sure - {*found}:
                 call("connect", serial)
             for _ in range(8):   # vừa nối xong còn báo offline một chút
                 found = ready()
@@ -224,10 +339,8 @@ class Device:
             return found
         boots = {}   # mã của lần khởi động: hai địa chỉ cùng mã là một máy, giữ địa chỉ chắc chắn
         for serial in sorted(found, key=lambda s: s.startswith("emulator-")):
-            boot = ""
-            with suppress(subprocess.TimeoutExpired):   # máy đang đơ thì cứ coi là máy riêng
-                boot = call("-s", serial, "shell", "cat /proc/sys/kernel/random/boot_id")
-            boots.setdefault(boot or serial, serial)
+            boot = call("-s", serial, "shell", "cat /proc/sys/kernel/random/boot_id")
+            boots.setdefault(boot or serial, serial)   # hỏi không ra thì cứ coi là máy riêng
         return [*boots.values()]
 
     def _run(self, *args):
@@ -239,8 +352,9 @@ class Device:
         if r.returncode != 0:
             error = r.stderr.decode("utf-8", "replace").strip()
             if "not found" in error or "offline" in error:   # giả lập vừa tắt hay mở lại: nối lại để lần sau gọi được
-                with suppress(OSError, subprocess.TimeoutExpired):
-                    Device.list(self.adb)
+                with suppress(OSError):
+                    same = ld_names(ld_index(self.serial)) if mumu_index(self.serial) is None else ()   # LDPlayer mở lại có khi mang địa chỉ khác
+                    self.serial = next((s for s in Device.list(self.adb) if s in same), self.serial)
             raise DeviceError(error or "Lệnh ADB bị lỗi.")
         return r.stdout
 
@@ -256,7 +370,7 @@ class Device:
                 turn = re.search(rb"ROTATION_(\d+)", self._run("shell", "dumpsys window displays | grep -m1 mCurrentRotation"))
                 self.grabber = Grabber(find_ld(), self.serial, int(turn[1]))
             return self.grabber and self.grabber.shot()
-        except (OSError, ValueError, TypeError, StopIteration, subprocess.TimeoutExpired):
+        except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
             return None
 
     def screenshot(self):

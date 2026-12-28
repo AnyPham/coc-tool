@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 HERE, OUT = Path(__file__).parent.parent, Path(sys.argv[1]).resolve()
@@ -30,6 +31,13 @@ for name in ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140
     if not (PY / name).exists():
         shutil.copy(SYSTEM / name, PY)
 
+# adb của Google để điều khiển giả lập, phòng khi giả lập ở máy người dùng không có hay nằm chỗ lạ
+(BOX / "adb").mkdir()
+urllib.request.urlretrieve("https://dl.google.com/android/repository/platform-tools-latest-windows.zip", OUT / "adb.zip")
+shutil.unpack_archive(OUT / "adb.zip", OUT / "adb")
+for name in ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "NOTICE.txt"):
+    shutil.copy(OUT / "adb" / "platform-tools" / name, BOX / "adb")
+
 subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-compile", "--target", SITE, "-r", HERE / "requirements.txt"], check=True)
 shutil.rmtree(SITE / "bin", ignore_errors=True)
 for f in [*SITE.glob("cv2/opencv_videoio_ffmpeg*.dll"), *SITE.glob("PIL/_avif*.pyd")]:   # chỉ để đọc video và ảnh AVIF, nặng 47 MB
@@ -44,8 +52,10 @@ for mode, folder in (("unchecked-hash", PY / "Lib"), ("checked-hash", BOX / "coc
     subprocess.run([*run, "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", mode, folder], cwd=BOX, env=env, check=True)
 code = """
 import app, cv2, numpy, tkinter
+from coc.device import HERE, Device
 from coc.vision import Reader
 tkinter.Tcl()
+print("adb kem theo thay:", Device.list(str(HERE / "adb" / "adb.exe")))
 img = numpy.full((90, 420, 3), 255, numpy.uint8)
 cv2.putText(img, "COC Tool 2026", (15, 60), 0, 1.6, (0, 0, 0), 4)
 text = Reader().read(img)[0].text

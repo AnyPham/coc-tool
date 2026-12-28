@@ -20,30 +20,18 @@ Giả lập là phần mềm để chơi game điện thoại trên máy tính.
 2. Mở LDPlayer, vào CH Play cài game [Chiến Thú Hỗn Chiến](https://play.google.com/store/apps/details?id=com.farlightgames.pgame.gp.vn).
 3. Mở game và đăng nhập.
 
-### Bước 2. Chỉnh LDPlayer
-
-Bấm nút bánh răng ⚙️ của LDPlayer để mở **Cài Đặt**, rồi chỉnh đúng hai chỗ này.
-
-**Màn hình:** vào **Hiển thị**, chọn **Ngang**, chọn **1600 x 900 (DPI 240)**, bấm **Lưu**. Vào game thì màn hình tự xoay dọc.
-
-<img src="huong-dan/ldplayer-hien-thi.png" width="620" alt="Mục Hiển thị trong Cài Đặt của LDPlayer">
-
-**Cho phép tool điều khiển:** vào **Mục khác**, kéo xuống, ở dòng **Debug ADB** chọn **Bật kết nối local**, bấm **Lưu**.
-
-<img src="huong-dan/ldplayer-adb.png" width="620" alt="Mục khác trong Cài Đặt của LDPlayer">
-
-Xong thì tắt LDPlayer rồi mở lại.
-
-### Bước 3. Tải tool
+### Bước 2. Tải tool
 
 1. [Bấm vào đây để tải](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip). Bạn sẽ có tệp `coc-tool.zip`, nặng khoảng 115 MB.
 2. Bấm chuột phải vào tệp đó, chọn **Extract All** (Giải nén tất cả). Máy có 7-Zip hay WinRAR thì chọn **Extract Here**.
 
 Phải giải nén ra, bấm chạy ngay trong tệp nén thì tool không chạy.
 
-### Bước 4. Mở tool
+### Bước 3. Mở tool
 
 Vào thư mục vừa giải nén, bấm đúp **`chay.bat`**. Windows hỏi có muốn chạy tệp này không thì bấm **Run** (hoặc **More info** rồi **Run anyway**).
+
+Lần đầu bấm **Bắt đầu**, tool tự chỉnh LDPlayer cho đúng: LDPlayer tắt rồi tự mở lại, chừng 1 phút. Bạn không phải vào Cài Đặt chỉnh gì.
 
 ## Mỗi lần chơi
 
@@ -75,12 +63,26 @@ Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, l�
 
 | Bạn thấy | Làm gì |
 |---|---|
-| Ô trên cùng ghi **Chưa thấy giả lập** | Mở LDPlayer có cài game, xem lại phần **Debug ADB** ở bước 2, rồi bấm **Làm mới** |
-| Tool đòi màn hình dọc **900x1600** | Xem lại phần **Hiển thị** ở bước 2 |
+| Ô trên cùng ghi **Chưa thấy giả lập** | Mở LDPlayer có cài game rồi bấm **Bắt đầu**, tool tự lo phần còn lại |
+| Tool báo **không tự chỉnh LDPlayer được** | Xem [Chỉnh LDPlayer bằng tay](#chỉnh-ldplayer-bằng-tay) |
 | Tool báo tài khoản vừa mở ở **máy khác** | Game chỉ cho chơi ở một nơi. Thoát game ở máy kia rồi bấm **Bắt đầu** |
 | Mở `chay.bat` mà cửa sổ đen đòi cài Python | Bạn tải nhầm bản mã nguồn. Tải lại bằng link ở đầu trang |
 | Máy chậm | Tắt bớt phần mềm khác. Máy 8 GB RAM chỉ nên mở một giả lập |
 | Tool dừng mà không rõ vì sao | Mở tệp `nhat-ky.txt`, xem mấy dòng cuối |
+
+### Chỉnh LDPlayer bằng tay
+
+Chỉ cần khi tool báo không tự chỉnh được. Bấm nút bánh răng ⚙️ của LDPlayer để mở **Cài Đặt**, rồi chỉnh đúng hai chỗ này.
+
+**Màn hình:** vào **Hiển thị**, chọn **Ngang**, chọn **1600 x 900 (DPI 240)**, bấm **Lưu**. Vào game thì màn hình tự xoay dọc.
+
+<img src="huong-dan/ldplayer-hien-thi.png" width="620" alt="Mục Hiển thị trong Cài Đặt của LDPlayer">
+
+**Cho phép tool điều khiển:** vào **Mục khác**, kéo xuống, ở dòng **Debug ADB** chọn **Bật kết nối local**, bấm **Lưu**.
+
+<img src="huong-dan/ldplayer-adb.png" width="620" alt="Mục khác trong Cài Đặt của LDPlayer">
+
+Xong thì tắt LDPlayer rồi mở lại.
 
 ## Chơi bản Trung Quốc
 
@@ -119,7 +121,7 @@ Tool nhớ đội nào thắng, thua ở ải nào trong `doi-hinh/da-hoc*.json`
 
 Cách gỡ từng màn lạ, từng lỗi nằm trong `doi-hinh/kinh-nghiem*.json`. Tệp này có chữ đọc từ màn hình nên không đưa lên đây, đổi máy thì chép tay. Sửa tay cũng được, xem đầu tệp `coc/learn.py`.
 
-Tệp tải về do GitHub tự gom: mã nguồn, Python và thư viện, xem `.github/dong-goi.py`. Muốn sửa mã thì dùng `git clone`, lần đầu bấm `chay.bat` nó tự cài Python và thư viện vào `.venv`.
+Tệp tải về do GitHub tự gom: mã nguồn, Python, thư viện và `adb.exe` của Google, xem `.github/dong-goi.py`. Muốn sửa mã thì dùng `git clone`, lần đầu bấm `chay.bat` nó tự cài Python và thư viện vào `.venv`.
 
 Bài thử nằm trong `tests/`, chỉ có khi tải bằng `git clone`:
 

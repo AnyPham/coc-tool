@@ -1,6 +1,7 @@
 """Chụp màn hình: chụp thẳng từ LDPlayer, không được thì quay về lệnh screencap."""
 import ctypes
 import gzip
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -71,15 +72,20 @@ def test_mumu_chup_dung_chieu_va_noi_lai_khi_mumu_tat(monkeypatch):
     assert g.shot() is None and g.shot() is None and dll.closed == 1 and not device.MumuGrabber.links
 
 
-@pytest.mark.parametrize("open_ports, shown, machines, want", [
-    ({("127.0.0.1", 16384)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {}, ["127.0.0.1:16384"]),   # chỉ mở MuMu mà ADB báo hai máy
-    ({("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
-    ({("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M", "emulator-5554": "L"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
-    (set(), {"emulator-5554": "L"}, {}, ["emulator-5554"]),                                                # không mở MuMu thì như cũ
-    (set(), {"emulator-5554": "L", "emulator-5556": "K"}, {}, ["emulator-5554", "emulator-5556"]),
-    (set(), {"emulator-5554": "", "emulator-5556": ""}, {}, ["emulator-5554", "emulator-5556"]),           # hỏi không ra thì để riêng
-    (set(), {"127.0.0.2:5555": "L", "emulator-5554": "L"}, {}, ["127.0.0.2:5555"])])                       # vừa tắt MuMu, địa chỉ gọi lúc nãy còn đó
-def test_mo_ca_mumu_va_ldplayer_thi_khong_lan_may(monkeypatch, open_ports, shown, machines, want):
+@pytest.mark.parametrize("ldplayers, open_ports, shown, machines, want", [
+    (0, {("127.0.0.1", 16384)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {}, ["127.0.0.1:16384"]),   # chỉ mở MuMu mà ADB báo hai máy
+    (1, {("127.0.0.1", 16384)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {}, ["127.0.0.1:16384"]),   # LDPlayer mở mà chưa bật Debug ADB
+    (1, {("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
+    (1, {("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M", "emulator-5554": "L"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
+    (1, {("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
+    (1, set(), {"emulator-5554": "L"}, {}, ["emulator-5554"]),                                                # không mở MuMu thì khỏi gọi gì
+    (2, set(), {"emulator-5554": "L", "emulator-5556": "K"}, {}, ["emulator-5554", "emulator-5556"]),
+    (2, set(), {"emulator-5554": "", "emulator-5556": ""}, {}, ["emulator-5554", "emulator-5556"]),           # hỏi không ra thì để riêng
+    (1, set(), {"127.0.0.2:5555": "L", "emulator-5554": "L"}, {}, ["127.0.0.2:5555"]),                        # vừa tắt MuMu, địa chỉ gọi lúc nãy còn đó
+    (1, {("127.0.0.1", 5555), ("127.0.0.2", 5555)}, {}, {"127.0.0.2:5555": "L"}, ["127.0.0.2:5555"]),         # LDPlayer mở sau tool thì adb không tự thấy
+    (1, {("127.0.0.1", 5555)}, {}, {"127.0.0.1:5555": "L"}, ["127.0.0.1:5555"]),
+    (2, {("127.0.0.2", 5555), ("127.0.0.2", 5557)}, {"emulator-5554": "L"}, {"127.0.0.2:5555": "L", "127.0.0.2:5557": "K"}, ["127.0.0.2:5555", "127.0.0.2:5557"])])
+def test_mo_ca_mumu_va_ldplayer_thi_khong_lan_may(monkeypatch, ldplayers, open_ports, shown, machines, want):
     """28/12: MuMu nghe luôn ở cổng 5555 của LDPlayer, nên emulator-5554 lúc là máy này, lúc là máy kia."""
     now, asked = dict(shown), []
 
@@ -91,10 +97,31 @@ def test_mo_ca_mumu_va_ldplayer_thi_khong_lan_may(monkeypatch, open_ports, shown
         return type("", (), {"stdout": out})
     monkeypatch.setattr(device.subprocess, "run", run)
     monkeypatch.setattr(device, "find_mumu", lambda: "C:/MuMu")
+    monkeypatch.setattr(device, "running", lambda name: ["dnplayer.exe"] * ldplayers)
     monkeypatch.setattr(device, "_open", lambda port, host="127.0.0.1": (host, port) in open_ports)
+    monkeypatch.setattr(device.time, "sleep", lambda s: None)
     assert sorted(device.Device.list("adb")) == want
     assert open_ports or not any(a[0] == "connect" for a in asked)
-    assert len(shown) + len(open_ports) > 1 or asked == [["devices"]]
+    assert open_ports or len(shown) > 1 or asked == [["devices"]]
+
+
+def test_adb_do_thi_khong_lam_hong_cua_so(monkeypatch):
+    def run(cmd, **k):
+        raise subprocess.TimeoutExpired(cmd, 15)
+    monkeypatch.setattr(device.subprocess, "run", run)
+    monkeypatch.setattr(device, "find_mumu", lambda: None)
+    monkeypatch.setattr(device, "running", lambda name: [])
+    assert device.Device.list("adb") == []
+
+
+@pytest.mark.parametrize("shown, want", [(["127.0.0.1:16384", "127.0.0.2:5555"], "127.0.0.2:5555"), (["127.0.0.2:5557"], "emulator-5554"), ([], "emulator-5554")])
+def test_ldplayer_mo_lai_mang_dia_chi_khac_thi_theo_dia_chi_do(monkeypatch, shown, want):
+    monkeypatch.setattr(device.subprocess, "run", lambda cmd, **k: type("", (), {"returncode": 1, "stderr": b"adb.exe: device 'emulator-5554' not found", "stdout": b""}))
+    monkeypatch.setattr(device.Device, "list", staticmethod(lambda adb=None: shown))
+    d = device.Device("emulator-5554", "adb")
+    with pytest.raises(device.DeviceError):
+        d.shell([])
+    assert d.serial == want
 
 
 @pytest.mark.parametrize("front, packages, fit", [
@@ -110,6 +137,149 @@ def test_gia_lap_co_hop_voi_ban_dang_choi(monkeypatch, front, packages, fit):
     assert device.Device("127.0.0.1:16384", "adb").fit() == fit
 
 
+class LDPlayer:
+    """LDPlayer giả: đang chạy thì giữ cấu hình trong bộ nhớ, lúc tắt mới ghi ra tệp, y như thật."""
+    def __init__(self, folder, adb, width, height, boot=20):
+        self.file = folder / "vms" / "config" / "leidian0.config"
+        self.file.parent.mkdir(parents=True)
+        self.now = {"basicSettings.adbDebug": adb, "advancedSettings.resolution": {"width": width, "height": height}, "statusSettings.playerName": "Máy của tôi"}
+        self.file.write_text(json.dumps(self.now), "utf-8")
+        self.t, self.calls, self.up_at, self.off_at, self.vm_off, self.boot, self.said = 1000.0, [], 0, None, 0, boot, []
+        self.forget, self.port = 0, True   # mấy lần mở lại đầu thì Android lên mà không có cổng ADB
+
+    def time(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += seconds
+        if self.off_at and self.t >= self.off_at and self.now:
+            self.file.write_text(json.dumps(self.now), "utf-8")
+            self.now = None
+
+    def ldconsole(self, folder, *args):
+        if args[0] == "list2":
+            size = (self.now or json.loads(self.file.read_text("utf-8")))["advancedSettings.resolution"]
+            on = self.now is not None
+            return f"0,LDPlayer,1,1,{int(on and self.t >= self.up_at)},{77 if on else -1},{78 if on else -1},{size['width']},{size['height']},240\n1,Máy phụ,0,0,0,-1,-1,1280,720,240\n"
+        self.calls.append(args)
+        if args[0] == "quit":
+            self.off_at, self.vm_off = self.t + 6, self.t + 12
+        if args[0] == "launchex":
+            self.now, self.off_at, self.up_at = json.loads(self.file.read_text("utf-8")), None, self.t + self.boot
+            self.port, self.forget = self.t >= self.vm_off and not self.forget, max(0, self.forget - 1)   # máy ảo cũ chưa tắt hẳn thì cũng quên
+        return ""
+
+    def running(self, *names):
+        return ["Ld9BoxSVC.exe"] * (self.t < self.vm_off)
+
+    def list(self, adb=None):
+        return ["127.0.0.1:16384"] + ["emulator-5554"] * bool(self.now and self.now.get("basicSettings.adbDebug") and self.port and self.t >= self.up_at)
+
+
+@pytest.fixture
+def ld(monkeypatch, tmp_path):
+    def make(*args, **k):
+        fake = LDPlayer(tmp_path, *args, **k)
+        monkeypatch.setattr(device, "find_ld", lambda: tmp_path)
+        monkeypatch.setattr(device, "installed", lambda *a: [])
+        monkeypatch.setattr(device, "ldconsole", fake.ldconsole)
+        monkeypatch.setattr(device, "running", fake.running)
+        monkeypatch.setattr(device, "time", fake)
+        monkeypatch.setattr(device, "find_adb", lambda: "adb")
+        monkeypatch.setattr(device.Device, "list", staticmethod(fake.list))
+        monkeypatch.setattr(device.Device, "front", lambda self: ban.GAME)
+        return fake
+    return make
+
+
+@pytest.mark.parametrize("adb, width, height, serial, why", [
+    (0, 1600, 900, None, "chưa cho tool nối vào"), (0, 1280, 720, None, "chưa để màn hình 1600 x 900"), (1, 1280, 720, "emulator-5554", "chưa để màn hình 1600 x 900")])
+def test_ldplayer_moi_cai_thi_tu_chinh_roi_mo_lai(ld, adb, width, height, serial, why):
+    fake = ld(adb, width, height)
+    assert device.set_up_ld(serial, fake.said.append, lambda: False) == "emulator-5554"
+    assert fake.calls == [("quit", "--index", "0"), ("launchex", "--index", "0", "--packagename", ban.GAME)] and why in fake.said[0] and len(fake.said) == 1
+    assert fake.now == {"statusSettings.playerName": "Máy của tôi"} | device.LD_SETTINGS   # không đụng gì khác trong cấu hình
+    assert fake.t < 1045   # chưa bật Debug ADB thì làm ngay, không đứng chờ
+
+
+def test_ldplayer_len_ma_quen_mo_cong_adb_thi_mo_lai_lan_nua(ld):
+    """28/12: LDPlayer chưa tắt hẳn đã mở lại thì Android lên mà ADB không thấy."""
+    fake = ld(0, 1600, 900)
+    fake.forget = 1
+    assert device.set_up_ld(None, fake.said.append, lambda: False) == "emulator-5554"
+    assert [c[0] for c in fake.calls] == ["quit", "launchex"] * 2 and "lần nữa" in fake.said[1] and fake.t < 1150
+
+
+def test_ldplayer_vua_cai_chua_luu_cai_dat_lan_nao(ld):
+    fake = ld(0, 1600, 900)
+    del fake.now["basicSettings.adbDebug"]
+    fake.file.write_text(json.dumps(fake.now), "utf-8")
+    assert device.set_up_ld(None, fake.said.append, lambda: False) == "emulator-5554" and fake.now["basicSettings.adbDebug"] == 1
+
+
+def test_may_yeu_android_len_cham_thi_cho_khong_mo_lai_nua(ld, monkeypatch):
+    fake = ld(0, 1280, 720, boot=100)
+    monkeypatch.setattr(device.Device, "front", lambda self: ban.GAME if fake.t > fake.up_at + 80 else None)
+    assert device.set_up_ld(None, fake.said.append, lambda: False) == "emulator-5554" and len(fake.calls) == 2
+
+
+def test_da_bat_debug_adb_ma_cong_khong_mo_thi_cung_tu_mo_lai(ld):
+    fake = ld(1, 1600, 900)
+    fake.port = False
+    assert device.set_up_ld(None, fake.said.append, lambda: False) == "emulator-5554" and len(fake.calls) == 2
+
+
+@pytest.mark.parametrize("width, height, wait, serial", [(1600, 900, 0, "emulator-5554"), (900, 1600, 0, "127.0.0.2:5555"), (1600, 900, 40, None)])
+def test_ldplayer_dung_roi_hoac_dang_khoi_dong_thi_khong_tat(ld, width, height, wait, serial, monkeypatch):
+    fake = ld(1, width, height)
+    fake.up_at = fake.t + wait
+    if serial == "127.0.0.2:5555":
+        monkeypatch.setattr(device.Device, "list", staticmethod(lambda adb=None: [serial]))
+    assert device.set_up_ld(serial, fake.said.append, lambda: False) == (serial or "emulator-5554") and not fake.calls and not fake.said
+
+
+@pytest.mark.parametrize("trouble", ["tệp bị khóa", "không tắt được", "không có tệp", "ldconsole hỏng", "mở mãi không nối được"])
+def test_khong_chinh_duoc_thi_chi_cach_lam_tay(ld, monkeypatch, trouble):
+    fake, console = ld(0, 1280, 720), device.ldconsole
+    if trouble == "tệp bị khóa":
+        monkeypatch.setattr(Path, "replace", lambda *a: (_ for _ in ()).throw(PermissionError()))
+    if trouble == "không tắt được":   # LDPlayer mở bằng quyền quản trị
+        monkeypatch.setattr(device, "ldconsole", lambda folder, *a: console(folder, *a) if a[0] == "list2" else fake.calls.append(a))
+    if trouble == "không có tệp":
+        fake.file.unlink()
+    if trouble == "ldconsole hỏng":
+        monkeypatch.setattr(device, "ldconsole", lambda *a: (_ for _ in ()).throw(FileNotFoundError()))
+        monkeypatch.setattr(device, "running", lambda *names: ["dnplayer.exe"] * ("dnplayer.exe" in names))
+    if trouble == "mở mãi không nối được":
+        fake.forget = 9
+    with pytest.raises(device.DeviceError, match="Bật kết nối local"):
+        device.set_up_ld(None, fake.said.append, lambda: False)
+    assert [c[0] for c in fake.calls] == {"tệp bị khóa": ["quit", "launchex"], "không tắt được": ["quit"],
+                                          "mở mãi không nối được": ["quit", "launchex"] * 2}.get(trouble, [])   # đã tắt thì phải mở lại cho người dùng
+    assert fake.t < (1200 if "mãi" in trouble else 1050)
+
+
+def test_khong_hoi_duoc_ldplayer_ma_adb_thay_may_thi_cu_choi(ld, monkeypatch):
+    ld(1, 1600, 900)
+    monkeypatch.setattr(device, "ldconsole", lambda *a: (_ for _ in ()).throw(FileNotFoundError()))
+    assert device.set_up_ld("emulator-5554", None, lambda: False) == "emulator-5554"
+
+
+def test_bam_dung_luc_ldplayer_dang_tat_thi_van_mo_lai_cho_nguoi_dung(ld):
+    fake = ld(0, 1600, 900)
+    assert device.set_up_ld(None, fake.said.append, lambda: fake.t > 1003) is None
+    assert [c[0] for c in fake.calls] == ["quit", "launchex"]
+
+
+def test_dang_chinh_ma_bam_dung_hoac_choi_tren_mumu(ld, monkeypatch):
+    fake = ld(1, 1600, 900)
+    fake.up_at = fake.t + 60
+    assert device.set_up_ld(None, fake.said.append, lambda: fake.t > 1010) is None and not fake.calls   # bấm Dừng lúc đang chờ máy lên
+    assert device.set_up_ld("127.0.0.1:16384", fake.said.append, lambda: False) == "127.0.0.1:16384" and not fake.calls
+    monkeypatch.setattr(device, "find_ld", lambda: None)
+    assert device.set_up_ld("127.0.0.1:16384", fake.said.append, lambda: False) == "127.0.0.1:16384"
+
+
 def test_doc_anh_trong_thu_muc_ten_co_dau(tmp_path):
     folder = tmp_path / "Tuấn tải về"
     folder.mkdir()
@@ -122,6 +292,7 @@ def test_gia_lap_cai_cho_la_thi_tim_theo_registry(name, monkeypatch, tmp_path):
     adb = tmp_path / ("adb.exe" if name == "LDPlayer" else "nx_main/adb.exe")
     adb.parent.mkdir(exist_ok=True)
     adb.touch()
+    (tmp_path / "dnplayer.exe").touch()
     monkeypatch.setattr(device.glob, "glob", lambda pattern: [])
     monkeypatch.setattr(device, "installed", lambda root, key, value: [tmp_path] if key == name else [])
     monkeypatch.setattr(device, "running", lambda *names: [])
@@ -137,11 +308,29 @@ def test_may_quan_net_thi_tim_theo_gia_lap_dang_mo(monkeypatch, tmp_path, progra
     adb.touch()
     other = tmp_path / "LDPlayer" / "LDPlayer14"   # bản khác cài sẵn mà không mở thì đừng lấy
     other.mkdir(parents=True)
-    (other / "adb.exe").touch()
+    for spot in folder, other:
+        (spot / "dnplayer.exe").touch()
+        (spot / "adb.exe").touch()
     monkeypatch.setattr(device.glob, "glob", lambda pattern: [])
     monkeypatch.setattr(device, "installed", lambda root, key, value: [other] if key == "LDPlayer" and "dn" in program else [])
     monkeypatch.setattr(device, "running", lambda *names: [folder / program] if Path(program).name in names else [])
     assert device.find_adb() == str(adb)
+
+
+def test_gia_lap_khong_co_adb_thi_dung_ban_kem_theo_tool(monkeypatch, tmp_path):
+    ld, own = tmp_path / "LDPlayer9", tmp_path / "coc-tool"
+    for d in ld, own / "adb":
+        d.mkdir(parents=True)
+    monkeypatch.setattr(device, "HERE", own)
+    monkeypatch.setattr(device, "find_mumu", lambda: None)
+    monkeypatch.setattr(device.glob, "glob", lambda pattern: [])
+    monkeypatch.setattr(device, "installed", lambda *a: [])
+    monkeypatch.setattr(device, "running", lambda *names: [ld / "dnplayer.exe"] * ("dnplayer.exe" in names))
+    (ld / "dnplayer.exe").touch()
+    with pytest.raises(device.DeviceError, match="Bấm Bắt đầu là tool tự bật giúp"):   # bản chép bằng git thì không có adb kèm theo
+        device.find_adb()
+    (own / "adb" / "adb.exe").touch()
+    assert device.find_adb() == str(own / "adb" / "adb.exe") and device.find_ld() == ld
 
 
 def test_thay_chuong_trinh_dang_chay():
@@ -153,8 +342,9 @@ def test_thay_chuong_trinh_dang_chay():
 
 
 @pytest.mark.parametrize("trung, seen, opened, want", [
-    (False, False, "dnplayer.exe", "Debug ADB"), (True, False, "MuMuNxDevice.exe", "ADB debug"), (False, False, "", "Chưa thấy LDPlayer đang mở"),
-    (True, False, "dnplayer.exe", "Chưa thấy MuMu đang mở"), (False, True, "dnplayer.exe", "chưa có game bản Việt")])
+    (False, [], "dnplayer.exe", "Debug ADB"), (True, [], "MuMuNxDevice.exe", "ADB debug"), (False, [], "", "Chưa thấy LDPlayer đang mở"),
+    (True, [], "dnplayer.exe", "Chưa thấy MuMu đang mở"), (False, ["emulator-5554"], "dnplayer.exe", "chưa có game bản Việt"),
+    (False, ["127.0.0.1:16384"], "dnplayer.exe", "Debug ADB"), (False, ["127.0.0.1:16384"], "", "chưa có game bản Việt")])   # MuMu thì thấy, LDPlayer thì không
 def test_noi_ro_vi_sao_khong_thay_gia_lap(monkeypatch, trung, seen, opened, want):
     monkeypatch.setattr(device, "TRUNG", trung)
     monkeypatch.setattr(device, "running", lambda *names: [Path(opened)] if opened in names else [])

@@ -16,6 +16,7 @@ def window():
     with pytest.MonkeyPatch.context() as m:
         m.setattr(app.Device, "list", staticmethod(lambda adb=None: ["emulator-5554"]))
         m.setattr(app.Device, "fit", lambda self: 1)
+        m.setattr(app, "set_up_ld", lambda serial, say, halted: serial)
         w = app.App()
         w.withdraw()
         yield w
@@ -116,6 +117,29 @@ def test_hai_gia_lap_cung_mo_thi_chon_may_co_game_ban_nay(window, monkeypatch, f
         window.start()
         wait(window, lambda: window.thread is None)
         assert window.device.get() == "emulator-5554"
+
+
+@pytest.mark.parametrize("found, halt, fit, want", [
+    ("emulator-5554", False, 2, "đang chạy"), (None, True, 0, "Đã dừng."), (None, False, 0, "Chưa thấy LDPlayer đang mở"), ("emulator-5554", False, 0, "chưa có game bản Việt")])
+def test_ldplayer_chua_bat_debug_adb_thi_bam_bat_dau_la_tool_tu_bat(window, monkeypatch, found, halt, fit, want):
+    def set_up(serial, say, halted):
+        assert serial is None
+        say("Tool tự chỉnh")
+        window.halt = halt
+        monkeypatch.setattr("coc.device.running", lambda *names: [])   # tắt LDPlayer giữa chừng thì cũng không kẹt
+        return found
+    monkeypatch.setattr(app, "set_up_ld", set_up)
+    monkeypatch.setattr(app.Device, "fit", lambda self: fit)
+    monkeypatch.setattr(app.Device, "list", staticmethod(lambda adb=None: []))
+    monkeypatch.setattr("coc.device.running", lambda *names: ["dnplayer.exe"] * ("dnplayer.exe" in names))
+    monkeypatch.setattr(app, "Reader", lambda: None)
+    window.look()
+    assert "Bấm Bắt đầu là tool tự bật giúp" in window.out.get("1.0", "end") and window.device.get() == app.NO_DEVICE
+    window.tool = Tool("Chạy ải", "", lambda device, reader, log, v: type("", (), {"run": lambda self: log("đang chạy"), "stop": lambda self: None})())
+    window.start()
+    wait(window, lambda: window.thread is None)
+    log = window.out.get("1.0", "end").split("Tool tự chỉnh")[-1]   # chỉ xem phần vừa ghi, cửa sổ này nhiều bài thử dùng chung
+    assert want in log and "Lỗi" not in log and window.device.get() == (found if fit else app.NO_DEVICE)
 
 
 def test_may_de_giao_dien_sang_van_doc_duoc_chu():
