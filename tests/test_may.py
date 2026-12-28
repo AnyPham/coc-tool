@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from coc import device
+from coc.vision import picture
 
 UP = np.random.default_rng(1).integers(0, 255, (1600, 900, 3), np.uint8)   # ảnh đúng chiều
 
@@ -65,3 +66,20 @@ def test_mumu_chup_dung_chieu_va_noi_lai_khi_mumu_tat(monkeypatch):
     assert (g.shot() == UP).all()
     dll.on = False
     assert g.shot() is None and g.shot() is None and dll.closed == 1 and not device.MumuGrabber.links
+
+
+def test_doc_anh_trong_thu_muc_ten_co_dau(tmp_path):
+    folder = tmp_path / "Tuấn tải về"
+    folder.mkdir()
+    cv2.imencode(".png", UP)[1].tofile(folder / "a.png")
+    assert (picture(folder / "a.png") == UP).all()
+
+
+@pytest.mark.parametrize("name", ["LDPlayer", "MuMu"])
+def test_gia_lap_cai_cho_la_thi_tim_theo_registry(name, monkeypatch, tmp_path):
+    adb = tmp_path / ("adb.exe" if name == "LDPlayer" else "nx_main/adb.exe")
+    adb.parent.mkdir(exist_ok=True)
+    adb.touch()
+    monkeypatch.setattr(device.glob, "glob", lambda pattern: [])
+    monkeypatch.setattr(device, "installed", lambda root, key, value: [tmp_path] if key == name else [])
+    assert device.find_adb() == str(adb)

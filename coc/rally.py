@@ -13,13 +13,13 @@ from .ban import keys
 from .climb import CLOSE, CROSS, DONE, HIDE, NEXT, PINBALL, RETRY, SIZE, Climber, green
 from .engine import Stop, is_money
 from .fish import dark
-from .vision import plain
+from .vision import picture, plain
 
 GOLD, ZOOM, BACK = (450, 1510), (60, 1230), (70, 1505)   # nút Săn Vàng, kính lúp, mũi tên quay ra
 JOIN, EMPTY = (515, 1505), (620, 42)                     # nút Tham Gia; chỗ trống trên cùng, chạm để đóng bảng tin
 APPLIED = ["dangch", "dathamgia", *keys("da_xin")]       # chữ trên thẻ mình đã xin vào: "Đang chờ" hay đọc ra "Đang chd"
 BOSS = ["boss", *keys("trum")]                           # chữ ở ô nhỏ khi tới ải trùm
-HORNS = [cv2.resize(cv2.imread(str(formation.HERE / "loa.png")), None, fx=s / 100, fy=s / 100) for s in range(85, 141, 5)]
+HORNS = [cv2.resize(picture(formation.HERE / "loa.png"), None, fx=s / 100, fy=s / 100) for s in range(85, 141, 5)]
 AGAIN = 40      # vừa vào ngó xong mà loa vẫn còn thì chờ chừng này giây mới vào lại
 GIVE_UP = 3     # mấy lần liền không vào được bản đồ thì thôi
 LATE = 35       # thẻ còn ít giây hơn thế thì thôi: 28/12 còn 29 giây bấm mãi không ra bảng, mà người mở cũng không kịp duyệt

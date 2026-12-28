@@ -5,6 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .vision import picture
+
 FACES = Path(__file__).parent.parent / "doi-hinh" / "thu"
 SIFT = cv2.SIFT_create(contrastThreshold=0.02)
 MATCH = cv2.BFMatcher()
@@ -16,7 +18,7 @@ def known(name):
     f = FACES / f"{name}.png"
     if not f.exists():
         return None
-    img = cv2.imread(str(f), cv2.IMREAD_UNCHANGED)
+    img = picture(f, cv2.IMREAD_UNCHANGED)
     mask = (img[..., 3] > 128).astype(np.uint8) * 255
     k, d = SIFT.detectAndCompute(cv2.cvtColor(img[..., :3], cv2.COLOR_BGR2GRAY), mask)
     ys, xs = np.where(mask)

@@ -5,10 +5,16 @@ import unicodedata
 from dataclasses import dataclass
 
 import cv2
+import numpy as np
 
 from .ban import TEXT, TRUNG
 
 KEEP = "[^a-z0-9%" + ("\u4e00-\u9fff]" if TRUNG else "]")   # bản Việt bỏ chữ Hán, vì đó là máy đọc nhầm
+
+
+def picture(path, how=cv2.IMREAD_COLOR):
+    """Đọc ảnh từ tệp. cv2.imread không mở được thư mục tên có dấu, như C:\\Users\\Tuấn."""
+    return cv2.imdecode(np.fromfile(path, np.uint8), how)
 
 
 def plain(text):

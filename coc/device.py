@@ -5,7 +5,9 @@ import re
 import socket
 import subprocess
 import time
+import winreg
 import zlib
+from contextlib import suppress
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,14 +24,29 @@ class DeviceError(Exception):
 MUMU_PORT = 16384   # cổng ADB của máy MuMu số 0, mỗi máy sau cộng thêm 32
 
 
+def installed(root, name, value):
+    """Thư mục mà bộ cài ghi lại trong registry, phòng khi máy khác cài ở chỗ lạ: ô value của các khóa con có tên chứa name."""
+    found = []
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        with suppress(OSError), winreg.OpenKey(hive, root) as key:   # máy này không có khóa hoặc ô đó thì thôi
+            for sub in [winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])]:
+                with suppress(OSError), winreg.OpenKey(key, sub) as k:
+                    if name in sub:
+                        found.append(Path(winreg.QueryValueEx(k, value)[0]))
+    return found
+
+
 def find_mumu():
     """Thư mục cài MuMu, None nếu chưa cài."""
-    found = [p for drive in "CED" for p in glob.glob(drive + ":/Program Files/Netease/MuMuPlayer*/nx_main/adb.exe")]
-    return Path(found[0]).parent.parent if found else None
+    found = [Path(p) for drive in "CED" for p in glob.glob(drive + ":/Program Files/Netease/MuMuPlayer*")]
+    for wow in ("", r"\WOW6432Node"):
+        found += installed(rf"Software{wow}\Microsoft\Windows\CurrentVersion\Uninstall", "MuMu", "InstallLocation")
+    return next((p for p in found if (p / "nx_main" / "adb.exe").exists()), None)
 
 
 def find_adb():
     found = [p for drive in "ECD" for p in glob.glob(drive + ":/LDPlayer/*/adb.exe")]
+    found += [str(p / "adb.exe") for p in installed(r"Software\XuanZhi", "LDPlayer", "InstallDir") if (p / "adb.exe").exists()]
     if found:
         return sorted(found, key=lambda p: "LDPlayer9" not in p)[0]
     if find_mumu():

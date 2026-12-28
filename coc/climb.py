@@ -13,7 +13,7 @@ from . import arrange, formation, guess
 from .ban import GAME, MARK, TRUNG, keys
 from .device import DeviceError
 from .engine import Stop, green_button
-from .vision import Word, find, plain
+from .vision import Word, find, picture, plain
 
 LEARNED = formation.HERE / f"da-hoc{MARK}.json"   # {ải: {"thắng": [đội], "thua": [đội], "còn": {thứ tự đội thua: [giây]}, "cấp": cấp thú lúc thua}},
 # mỗi đội là {"hàng,cột": dòng thú}, giây là đồng hồ còn mấy giây lúc thua: càng ít là càng suýt thắng
@@ -26,8 +26,8 @@ CLOSE = (450, 1542)                   # nút X dưới đáy các bảng
 AUTO, HIDE = (834, 847), (450, 1519)   # nút A ở màn xếp đội (vàng là đang bật), nút Quay lại cho trận chạy ngầm
 DONE = (450, 1332)                    # nút Xác Nhận ở bảng kết quả tổng tiến công
 RESTART = (450, 1096)                 # nút ở bảng Thông Báo Hệ Thống
-CROSS = cv2.imread(str(formation.HERE / "nut-x.png"))
-CORNER = cv2.imread(str(formation.HERE / "nut-x-goc.png"))   # nút X góc trên bên phải của bảng quảng cáo gói quà
+CROSS = picture(formation.HERE / "nut-x.png")
+CORNER = picture(formation.HERE / "nut-x-goc.png")   # nút X góc trên bên phải của bảng quảng cáo gói quà
 # Màn lạ thì chỉ được bấm các nút xanh này. Không có "Mở thêm": người dùng dặn để dành hộp, tool chỉ vượt ải.
 GO_ON = ["nhan", "tieptuc", "tieptyc", "xacnhan", "chapnhan", "dongy", "hoanthanh", *keys("di_tiep")]
 LACK = 2        # đội hình trên tatariwiki.com mà mình thiếu quá 2 con thì bỏ qua
@@ -327,7 +327,7 @@ class Climber:
             self.fight, self.expect, self.hand.last = None, None, None
             return self.wait(10)
         if TRUNG and quiet > (LONGEST if self.fight else LONGEST / 2):   # bản Trung mà tắt game thì phải gõ lại mật khẩu, nên không tự mở lại
-            cv2.imwrite(str(STUCK), img)
+            cv2.imencode(".png", img)[1].tofile(STUCK)
             raise Stop(f"màn hình lạ, chưa biết xử lý (ảnh ở {STUCK.name}).")
         if quiet > LONGEST:
             if self.rescued:
