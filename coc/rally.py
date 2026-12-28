@@ -180,6 +180,8 @@ class Rally:
                 done += 1
                 continue
             if not new:
+                if not done and empty == 3:
+                    self.tool.log("   Không có trận nào mới để xin, quay ra.")
                 if done or empty == 3:
                     return True
                 empty += 1   # bản đồ mới mở, thẻ chưa hiện kịp

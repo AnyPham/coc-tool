@@ -103,6 +103,16 @@ def test_viet_the_sat_gio_thi_quay_ra_luon(anh, reader):
     assert (w.rally.joined, w.rally.failed) == (0, 0) and "chỉ còn 29 giây, không kịp xin" in said[-1], said
 
 
+def test_viet_loa_con_keu_ma_da_xin_roi_thi_noi_ro_va_quay_ra(anh, reader, clock):
+    """28/12 lúc 22:51: xin rồi mà trận chưa đánh nên loa còn kêu, tool vào ngó lại rồi im lặng quay ra, đọc nhật ký không biết chuyện gì."""
+    may = May(anh, "loa", {("loa", *GOLD): "thẻ đã xin", ("thẻ đã xin", *climb.CLOSE): "nha"})
+    w = Watcher(may, reader, (said := []).append)
+    w.wait = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    w.step(may.screenshot())
+    assert may.at == "nha" and JOIN not in may.taps and (w.rally.joined, w.rally.failed) == (0, 0), (may.at, may.taps)
+    assert [s for s in said if "Không có trận nào mới" in s] == said[-1:], said
+
+
 def test_viet_thay_ro_the_thi_xin_luon_khong_thu_nho(anh, reader):
     """28/12 lúc 22:05: vào bản đồ thấy rõ thẻ còn 1 phút 53 giây, tool thu nhỏ trước nên hai thẻ đang đánh đè lên nó, không xin được."""
     (x, y, left), = cards(reader.read(anh["thẻ kề nhau"]))
