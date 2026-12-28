@@ -1,0 +1,4 @@
+# giữ nguyên từng byte, tệp .bat cần kiểu xuống dòng của Windows
+* -text
+# bấm Download ZIP thì khỏi kèm ảnh thử (80 MB), dùng git clone mới có
+tests export-ignore

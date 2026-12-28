@@ -1,0 +1,78 @@
+"""Các tool có trong app. Muốn thêm tool mới: viết một hàm tạo rồi thêm một mục vào TOOLS.
+
+Hàm tạo nhận (device, reader, log, v) với v là các ô cài đặt theo tên, trả về thứ có run() và stop().
+"""
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from .ban import MARK, must_be_checked
+from .climb import Climber
+from .engine import Runner, load
+from .fast import FastReader
+from .fish import Fisher
+from .rally import Rally, Watcher
+
+HERE = Path(__file__).parent.parent
+
+
+@dataclass
+class Tool:
+    name: str
+    hint: str
+    make: Callable
+    numbers: list = field(default_factory=list)    # (tên, nhãn, mặc định, nhỏ nhất, lớn nhất)
+    switches: list = field(default_factory=list)   # (tên, nhãn, bật sẵn)
+
+
+def artifacts(device, reader, log, v):
+    if not v["watch"]:
+        must_be_checked("Tìm cổ vật")
+    return Runner(device, FastReader(reader), load(HERE / "kich-ban" / "co-vat.json"), log=log, live=not v["watch"],
+                  rounds=v["rounds"], min_win=v["win"], keep=v["keep"], max_mult=v["mult"], protect=v["protect"],
+                  pause=0.8, shots=HERE / f"anh-dung{MARK}")
+
+
+def stages(device, reader, log, v):
+    must_be_checked("Chạy ải")
+    climber = Climber(device, reader, log, rounds=v["rounds"], tries=v["tries"], link=v["link"], relearn=v["relearn"])
+    if v.get("rally"):
+        must_be_checked("Tổng tiến công")
+        climber.rally = Rally(climber)
+    return climber
+
+
+def rallies(device, reader, log, v):
+    must_be_checked("Tổng tiến công")
+    return Watcher(device, reader, log)
+
+
+def fishing(device, reader, log, v):
+    must_be_checked("Câu cá")
+    return Fisher(device, reader, log, casts=v["casts"], times=v["times"], keep=v["keep"], claim=v["claim"])
+
+
+TOOLS = [
+    Tool("Tìm cổ vật", "Mở màn Phiêu Lưu Cổ Vật trong game rồi bấm Bắt đầu.", artifacts,
+         [("win", "Không có kỷ lục: đánh khi tỷ lệ thắng từ (%)", 0, 0, 100),
+          ("rounds", "Số lượt (0 = tới khi hết đuốc)", 1, 0, 9999),
+          ("keep", "Giữ lại ít nhất (đuốc)", 0, 0, 99999),
+          ("mult", "Hệ số nhân tối đa", 1, 1, 100)],
+         [("protect", "Có cổ vật phá kỷ lục thì gặp Zobo là rút lui", True),
+          ("watch", "Chỉ xem, không bấm", True)]),
+    Tool("Chạy ải", "Bấm Bắt đầu là tool tự vào ải, sắp đội hình theo critterformations.com rồi đánh. "
+                    "Không qua thì đổi đội khác, hết đội thì tự xếp.", stages,
+         [("rounds", "Số ải (0 = chạy tới khi không qua được)", 0, 0, 9999),
+          ("link", "Đội của link: đánh mấy trận rồi mới đổi", 2, 1, 99),
+          ("tries", "Mỗi ải đánh tối đa (trận)", 300, 1, 999)],
+         [("relearn", "Ghi nhớ lại thẻ thú (khi có thú mới)", False),
+          ("rally", "Chạy song song: canh tổng tiến công, trận đánh chạy ngầm", False)]),
+    Tool("Câu cá", "Khi có sự kiện Cuộc Thi Câu Cá, bấm Bắt đầu là tool tự vào thả cần, canh vùng vàng và kéo. "
+                   "Để x1 thì được bốc nhiều cá nhất, dễ ra con nặng nhất.", fishing,
+         [("casts", "Số lần câu (0 = tới khi hết cần)", 0, 0, 99999),
+          ("times", "Hệ số nhân (số lớn thì nhanh hơn nhưng ít cá hơn)", 1, 1, 500),
+          ("keep", "Giữ lại ít nhất (cần câu)", 0, 0, 99999)],
+         [("claim", "Tự nhận quà ở các mốc để có cần tốt hơn", True)]),
+    Tool("Tổng tiến công", "Đứng ở màn chính canh loa báo, có người mở tổng tiến công là tự vào xin tham gia. "
+                           "Muốn vừa đánh ải vừa canh thì bật công tắc ở tool Chạy ải.", rallies),
+]

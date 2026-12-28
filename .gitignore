@@ -1,0 +1,21 @@
+# máy nào chạy thì tự tạo ở máy đó
+.venv/
+__pycache__/
+.pytest_cache/
+*.tmp
+nhat-ky*.txt
+loi*.txt
+anh-dung*/
+man-la*.png
+doi-hinh/chuong-*.json
+doi-hinh/khac-*.json
+
+# bản sao lưu cũ trên máy, từ nay đã có git
+.luu/
+
+# đồ làm riêng về UID, không thuộc tool; bot-discord có mã bí mật
+bot-discord/
+kiem-mvp/
+kiem_mvp.py
+kiem-uid.bat
+loc-uid.html

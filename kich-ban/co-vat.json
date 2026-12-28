@@ -1,0 +1,15 @@
+{
+  "ready": true,
+  "rules": [
+    {"name": "Bộ sưu tập", "see": ["Tổng Giá Trị|Total Value"], "do": "codex"},
+    {"name": "Gặp Zobo", "see": ["Rút Lui|Retreat|Giữ lại toàn bộ|Nếu thua sẽ mất|Tỷ lệ thắng|Win chance"], "do": "battle", "rate": "Tỷ lệ thắng|Win chance", "fight": "Chiến Đấu|Fight|Nếu thua sẽ mất", "retreat": "Rút Lui|Retreat|Giữ lại toàn bộ"},
+    {"name": "Thua Zobo", "see": ["Zobo đã lấy mất|Thất Bại"], "do": "tap", "target": "Zobo đã lấy mất|Thất Bại"},
+    {"name": "Thắng Zobo", "see": ["Chiến Thắng"], "do": "tap", "target": "Chiến Thắng"},
+    {"name": "Kết thúc lượt", "see": ["Tổng thu|Total earnings", "Chấp Nhận|Accept"], "do": "tap", "target": "Chấp Nhận|Accept", "count": true},
+    {"name": "Nhận bùa", "see": ["Nhận Ngay|Nhận"], "do": "tap", "target": "Nhận Ngay|Nhận"},
+    {"name": "Mở trứng thưởng", "see": ["Mở Thêm Nhóm"], "do": "tap", "target": "Mở Thêm Nhóm"},
+    {"name": "Nhặt được đồ", "see": ["Chạm điểm bất kì để tiếp tục|Tap anywhere to continue"], "do": "loot", "target": "Chạm điểm bất kì để tiếp tục|Tap anywhere to continue"},
+    {"name": "Đi tiếp", "see": ["Chặng Phiêu Lưu|Adventure Stage", "Tiến Lên|Advance"], "do": "tap", "target": "Tiến Lên|Advance", "progress": "Chặng Phiêu Lưu|Adventure Stage", "fuel": "under", "shift": [-0.1, -0.04]},
+    {"name": "Bắt đầu lượt", "see": ["Bộ Sưu Tập|Collections", "Bắt Đầu|Start"], "do": "tap", "target": "Bắt Đầu|Start", "open_codex": "Bộ Sưu Tập|Collections", "check_mult": true, "fuel": "Phiêu Lưu Cổ Vật|Artifact Adventure"}
+  ]
+}

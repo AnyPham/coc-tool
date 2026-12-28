@@ -1,0 +1,265 @@
+"""Tổng tiến công: nhìn ảnh thật (bản Trung chụp trên MuMu 27/12/2026, bản Việt trên LDPlayer 28/12), còn luồng thì chạy với game giả."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import cv2
+import pytest
+
+from coc import climb
+from coc.rally import EMPTY, GOLD, JOIN, Rally, Watcher, cards, horn
+from coc.vision import Reader
+
+HERE = Path(__file__).parent.parent
+
+
+# ---- bản Việt ----
+@pytest.fixture(scope="module")
+def reader():
+    return Reader()
+
+
+@pytest.fixture(scope="module")
+def anh():
+    """Các màn thật của bản Việt. Loa và bảng chưa xin thì ghép từ ảnh thật của bản Trung, hai bản dùng chung hình."""
+    real = lambda name: cv2.imread(str(next((HERE / "tests" / "anh-that").glob(name + ".*"))))
+    out = {n: real("viet-" + n) for n in ("nha", "nha-danh", "nha-thua", "nha-trum", "xep-auto-tat", "xep-auto-bat", "tran-auto",
+                                          "ban-do-vang", "bao-cao", "tin-ngay")}
+    out |= {"bảng": real("trung-tong-bang"), "bảng đã xin": real("viet-tong-bang-da-xin"), "loa": out["nha"].copy(),
+            "thẻ": real("viet-tong-moi"), "thẻ đã xin": real("viet-tong-the-da-xin"),
+            "tổng xong": real("viet-tong-xong"), "thẻ sát giờ": real("viet-tong-the-sat-gio")}
+    out["loa"][1370:1510, 270:380] = real("trung-nha-loa")[1370:1510, 270:380]
+    return out
+
+
+class May:
+    """Game giả: mỗi màn là một ảnh, bấm đúng nút thì sang màn khác."""
+    def __init__(self, anh, at, moves):
+        self.anh, self.at, self.moves, self.taps = anh, at, moves, []
+
+    def screenshot(self):
+        return self.anh[self.at]
+
+    def front(self):
+        return climb.GAME
+
+    def tap(self, x, y):
+        self.taps.append((x, y))
+        self.at = next((to for (at, tx, ty), to in self.moves.items() if at == self.at and abs(tx - x) < 40 and abs(ty - y) < 40), self.at)
+
+
+def test_viet_nhin_dung_man(anh, reader):
+    c = climb.Climber(None, reader, print)
+    c.rally = Rally(c)
+    assert {n: c.where(i) for n, i in anh.items() if "ả" not in n} == {
+        "nha": "nhà", "nha-danh": "nhà", "nha-thua": "nhà", "nha-trum": "nhà", "loa": "nhà", "xep-auto-tat": "xếp", "xep-auto-bat": "xếp", "tran-auto": "đánh",
+        "ban-do-vang": "bản đồ vàng", "thẻ": "bản đồ vàng", "thẻ đã xin": "bản đồ vàng", "thẻ sát giờ": "bản đồ vàng", "tổng xong": "tổng xong", "bao-cao": None, "tin-ngay": None}
+    assert [c.rally.mini(anh[n]) for n in ("nha", "nha-danh", "nha-thua", "nha-trum")] == [None, "33-13", "thua", "trùm"]
+    assert [horn(anh[n]) for n in ("loa", "nha", "nha-danh", "nha-thua")] == [True, False, False, False]
+    assert not climb.auto_on(anh["xep-auto-tat"]) and climb.auto_on(anh["xep-auto-bat"])
+    assert [len(cards(reader.read(anh[n]))) for n in ("thẻ", "thẻ đã xin", "ban-do-vang")] == [1, 0, 0]
+    assert c.rally.ready(anh["bảng"]) and not c.rally.ready(anh["bảng đã xin"])
+
+
+def test_viet_co_loa_thi_vao_xin_roi_quay_ra(anh, reader):
+    """Lần đầu trong ngày vào bản đồ còn gặp bảng báo cáo và tin mùa giải: đóng rồi mới xin."""
+    (x, y, _), = cards(reader.read(anh["thẻ"]))
+    may = May(anh, "tran-auto", {("tran-auto", *climb.HIDE): "loa", ("loa", *GOLD): "bao-cao", ("bao-cao", *EMPTY): "tin-ngay", ("tin-ngay", *EMPTY): "thẻ",
+                                 ("thẻ", x, y): "bảng", ("bảng", *JOIN): "bảng đã xin", ("bảng đã xin", 70, 1505): "thẻ đã xin", ("thẻ đã xin", *climb.CLOSE): "nha"})
+    w = Watcher(may, reader, (said := []).append)
+    w.wait = lambda seconds: w.check()
+    for _ in range(2):
+        w.step(may.screenshot())
+    assert may.at == "nha" and w.summary() == "Lần này xin vào 1 tổng tiến công." and may.taps.count(JOIN) == 1, (may.at, may.taps, said)
+    may.taps.clear()
+    w.step(may.screenshot())   # hết loa thì đứng yên
+    assert not may.taps
+
+
+def test_viet_the_sat_gio_thi_quay_ra_luon(anh, reader):
+    """28/12 lúc 17:01: hiện bảng kết quả của trận trước, bấm Xác Nhận xong thì chỉ còn một thẻ 29 giây, bấm vào không ra bảng."""
+    may = May(anh, "loa", {("loa", *GOLD): "tổng xong", ("tổng xong", *climb.DONE): "thẻ sát giờ", ("thẻ sát giờ", *climb.CLOSE): "nha"})
+    w = Watcher(may, reader, (said := []).append)
+    w.wait = lambda seconds: w.check()
+    w.step(may.screenshot())
+    (x, y, left), = cards(reader.read(anh["thẻ sát giờ"]))
+    assert left == 29 and may.at == "nha" and (x, y) not in may.taps, (left, may.at, may.taps)
+    assert (w.rally.joined, w.rally.failed) == (0, 0) and "chỉ còn 29 giây, không kịp xin" in said[-1], said
+
+
+@pytest.mark.parametrize("stage, at, rally, taps", [("33-13", "xep-auto-tat", True, 1), ("33-13", "xep-auto-bat", True, 0), ("33-13", "xep-auto-bat", False, 1),
+                                                    ("33-13", "xep-auto-tat", False, 0), ("33-10", "xep-auto-tat", True, 0)])
+def test_viet_nut_tu_dong(stage, at, rally, taps, anh, reader):
+    """Chạy song song thì bật nút A, chạy thường thì tắt, ải trùm thì nút đó bị khóa nên không đụng."""
+    may = May(anh, at, {("xep-auto-tat", *climb.AUTO): "xep-auto-bat", ("xep-auto-bat", *climb.AUTO): "xep-auto-tat"})
+    c = climb.Climber(may, reader, print)
+    c.wait, c.stage, c.rally = lambda seconds: None, stage, Rally(c) if rally else None
+    c.set_auto()
+    assert may.taps == [climb.AUTO] * taps
+
+
+# ---- bản Trung ----
+CODE = r'''
+import os
+os.environ["COC_BAN"] = "trung"
+import cv2
+from coc import climb, rally
+from coc.climb import Climber
+from coc.rally import Rally, Watcher, cards, covered, horn
+from coc.vision import Reader
+
+anh = {n: cv2.imread(f"tests/anh-that/trung-{n}.png") for n in ("nha-loa", "nha-thua", "nha-danh", "tran-auto", "xep-auto-tat",
+       "xep-auto-bat", "tong-moi", "tong-da-xin", "tong-dang-danh", "tong-bi-che", "tong-bang", "tong-bang-da-xin", "tong-xong", "nha-trum", "nha-loa-to", "xep-trum", "chinh", "thua", "ban-do")}
+reader = Reader()
+
+class May:
+    """Game giả: mỗi màn là một ảnh thật, bấm đúng nút thì sang màn khác."""
+    def __init__(self, at, moves): self.at, self.moves, self.taps = at, moves, []
+    def screenshot(self): return anh[self.at]
+    def front(self): return climb.GAME
+    def tap(self, x, y):
+        self.taps.append((x, y))
+        for (a, tx, ty), to in self.moves.items():
+            if a == self.at and abs(tx - x) < 40 and abs(ty - y) < 40:
+                self.at = to
+                return
+
+def tool(at="nha-loa", moves=None):
+    c = Climber(May(at, moves or {}), reader, said.append)
+    c.wait = lambda s: c.check()
+    c.rally = Rally(c)
+    return c
+said = []
+
+# nhìn
+c = tool()
+for n, where in {"nha-loa": "nhà", "nha-thua": "nhà", "nha-danh": "nhà", "nha-trum": "nhà", "xep-trum": "xếp", "tran-auto": "đánh", "xep-auto-tat": "xếp", "chinh": "màn chính",
+                 "tong-moi": "bản đồ vàng", "tong-bang": None, "tong-xong": "tổng xong"}.items():
+    assert c.where(anh[n]) == where, (n, c.where(anh[n]))
+assert [horn(anh[n]) for n in ("nha-loa", "nha-loa-to", "nha-thua", "nha-danh", "nha-trum")] == [True, True, False, False, False]
+assert [c.rally.mini(anh[n]) for n in ("nha-loa", "nha-thua", "nha-danh", "nha-trum")] == ["41-74", "thua", "41-74", "trùm"]
+assert not climb.auto_on(anh["xep-auto-tat"]) and climb.auto_on(anh["xep-auto-bat"])
+moi, = cards(reader.read(anh["tong-moi"]))
+assert not covered(*moi[:2]) and 200 < moi[2] < 300, moi
+assert not cards(reader.read(anh["tong-da-xin"])) and not cards(reader.read(anh["tong-dang-danh"]))
+che, = cards(reader.read(anh["tong-bi-che"]))
+assert covered(*che[:2])
+assert "参与" in c.rally.button(anh["tong-bang"]) and "申请中" in c.rally.button(anh["tong-bang-da-xin"])
+assert c.rally.button(anh["tong-moi"]) is None and c.rally.button(anh["tran-auto"]) is None
+assert [climb.passed("41-74", s) for s in ("41-75", "41-76", "42-1", "41-7", "41-74", "41-73")] == [1, 2, 1, 0, 0, 0]
+
+# có loa: vào, bấm thẻ, xin vào, quay ra
+x, y, _ = moi
+duong = {("nha-loa", 450, 1510): "tong-xong", ("tong-xong", 450, 1332): "tong-moi", ("tong-moi", x, y): "tong-bang", ("tong-bang", 515, 1505): "tong-bang-da-xin",
+         ("tong-bang-da-xin", 70, 1505): "tong-da-xin", ("tong-da-xin", 450, 1542): "nha-danh"}
+c = tool(moves=dict(duong))
+assert c.rally.turn(c.device.screenshot())
+assert c.device.at == "nha-danh" and c.rally.joined == 1 and c.rally.failed == 0, (c.device.at, said)
+assert c.device.taps.count((515, 1505)) == 1
+c.rally.next = 0
+assert not c.rally.turn(anh["nha-danh"])             # không có loa: đứng yên, không vào bản đồ
+c.device.at = "nha-loa"
+c.device.moves[("nha-loa", 450, 1510)] = "tong-da-xin"
+assert c.rally.turn(c.device.screenshot())           # thẻ đã xin thì không bấm nữa
+assert not c.rally.turn(anh["nha-loa"])              # vừa vào xong mà loa còn thì chờ một lúc
+assert c.device.at == "nha-danh" and c.rally.joined == 1 and c.device.taps.count((515, 1505)) == 1
+
+# trận ngầm: sang ải mới là ải trước thắng, vẫn đội đó; thua thì bấm Chiến Đấu để vào xếp đội
+c = tool("nha-danh")
+c.rally.turn = lambda img: False
+c.remember, c.choices, climb.formation.forget = (lambda r: said.append((r, c.stage))), (lambda s: iter(())), (lambda s: None)
+doi = ({"name": "đội 1 (link)", "level": 1, "team": []}, {}, [])
+c.stage, c.team, c.fight = "41-73", doi, "41-73 trận 1"
+said.clear()
+c.step(anh["nha-danh"])
+assert c.stage == "41-73"                             # mới nhìn một lần thì chưa tin
+c.step(anh["nha-danh"])
+assert (c.stage, c.done, c.team) == ("41-74", 1, doi) and c.fight and ("thắng", "41-73") in said
+c.step(anh["nha-thua"])
+assert not c.device.taps
+c.step(anh["nha-thua"])
+assert c.device.taps == [climb.HOME] and c.fight
+c.device.taps.clear()
+c.step(anh["nha-trum"]), c.step(anh["nha-trum"])
+assert c.device.taps == [climb.HOME]
+c.device.taps.clear()
+c.glance, c.glimpsed = None, 0                        # ô nhỏ không đọc được đã lâu: vào xem
+c.rally.mini = lambda img: None
+c.step(anh["nha-danh"])
+assert c.device.taps == [climb.HOME]
+
+# trận ngầm thua thì ghi theo máu địch còn lại ở ô nhỏ, không có đồng hồ
+assert [round(climb.foe_health(anh[n]) or -1, 2) for n in ("nha-danh", "nha-loa", "nha-thua", "nha-trum")] == [1, 0.29, -1, -1]
+c = tool("nha-loa")
+c.rally.turn = lambda img: False
+c.stage, c.team, c.fight, c.clock = "41-74", doi, "41-74 trận 1", []
+c.remember = lambda r: said.append((r, c.short()))
+c.step(anh["nha-loa"])
+c.step(anh["nha-thua"])                               # ô nhỏ báo thua thì vẫn nhớ lần nhìn cuối
+c.lose()
+assert said[-2:] == ["41-74 trận 1, thua khi địch còn 29% máu", ("thua", 24)], said[-2:]
+
+# đánh trùm lâu quá chưa nhìn màn Pinball: thua thì đóng ra xem loa, còn mới nhìn thì đánh lại luôn
+for ago, taps in ((10, [climb.RETRY, climb.MAP, climb.HOME]), (999, [climb.CLOSE, climb.CLOSE, climb.PINBALL])):
+    c = tool("thua")
+    c.looked -= ago
+    for at in ("thua", "ban-do", "chinh"):
+        c.step(anh[at])
+    assert c.device.taps == taps, (ago, c.device.taps)
+
+# nút A: canh thì bật, không canh thì tắt
+for at, want, canh in (("xep-auto-tat", "xep-auto-bat", True), ("xep-auto-bat", "xep-auto-tat", False)):
+    c = tool(at, {(at, 834, 847): want})
+    c.rally, c.stage = c.rally if canh else None, "41-74"
+    c.set_auto()
+    assert c.device.at == want and len(c.device.taps) == 1
+
+# chỉ canh: đang trong trận thì cho chạy ngầm, về nhà rồi mới canh
+w = Watcher(May("tran-auto", {("tran-auto", *climb.HIDE): "nha-loa", **duong}), reader, said.append)
+w.wait = lambda s: w.check()
+for _ in range(2):
+    w.step(w.device.screenshot())
+assert w.device.at == "nha-danh" and w.summary() == "Lần này xin vào 1 tổng tiến công."
+print("XONG")
+'''
+
+
+def test_doc_duoc_so_ai_ngan():
+    """44-1 bản Trung: một cách đọc sót còn 4-1."""
+    code = ("import cv2; from coc.vision import Reader; from coc.arrange import Arranger; "
+            "a = Arranger(None, Reader(), None); print(a.stage(cv2.imread('tests/anh-that/trung-xep-44-1.png')))")
+    assert run_trung(code) == "44-1"
+
+
+def test_man_dang_nhap_thi_cho_khong_tat_game():
+    """Tắt game là phải gõ lại mật khẩu: thấy màn đăng nhập thì chỉ nhắc một lần rồi chờ."""
+    code = ("import cv2, time; from coc.vision import Reader; from coc import climb; lines = []; "
+            "c = climb.Climber(type('D', (), {'front': lambda s: climb.GAME})(), Reader(), lines.append); c.wait = lambda s: None; "
+            "img = cv2.imread('tests/anh-that/trung-dang-nhap.png'); c.seen = time.time() - 999; c.unknown(img); c.unknown(img); "
+            "print(len(lines), time.time() - c.seen < 5)")
+    assert run_trung(code) == "1 True"
+
+
+def test_bang_quang_cao_thi_bam_dung_nut_x():
+    """Bảng bán gói quà hiện lên lúc mới vào game: chỉ bấm nút X ở góc, không đụng nút mua."""
+    code = ("import cv2, glob, time; from coc.vision import Reader; from coc import climb; taps = []; "
+            "D = type('D', (), {'front': lambda s: climb.GAME, 'tap': lambda s, *at: taps.append(at)}); "
+            "c = climb.Climber(D(), Reader(), print); c.wait = lambda s: None; c.seen = time.time() - 9; "
+            "c.unknown(cv2.imread('tests/anh-that/trung-goi-qua.png')); "
+            "others = [f for f in glob.glob('tests/anh-that/*.png') if 'goi-qua' not in f]; "
+            "imgs = [i for i in map(cv2.imread, others) if i.shape == (1600, 900, 3)]; "
+            "print(taps, len(imgs) > 20, sum(climb.corner(i) is not None for i in imgs))")
+    assert run_trung(code) == "[(848, 193)] True 0"
+
+
+def run_trung(code):
+    import os, subprocess, sys
+    env = os.environ | {"COC_BAN": "trung"}
+    return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.strip()
+
+
+def test_tong_tien_cong():
+    env = os.environ | {"PYTHONIOENCODING": "utf-8"}
+    r = subprocess.run([sys.executable, "-c", CODE], cwd=HERE, env=env, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    assert r.returncode == 0 and "XONG" in r.stdout, r.stderr[-3000:]

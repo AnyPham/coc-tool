@@ -1,0 +1,271 @@
+"""Tool câu cá: nhìn đúng khung hình thật, câu hết cần trong hồ giả, gặp chuyện lạ thì không bấm bậy."""
+import random
+
+import cv2
+import numpy as np
+import pytest
+
+import ho_gia
+from coc import climb, fish
+from coc.vision import Reader
+from ho_gia import READ, Clock, Lake, real
+
+HURT = ("mất cá", "trượt", "thoát", "thoát nhầm", "bấm vào bảng mua", "chạm mặt nước")   # những chuyện không được xảy ra
+
+
+@pytest.fixture(scope="module")
+def reader():
+    return Reader()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = Clock()
+    monkeypatch.setattr(fish, "time", c)
+    return c
+
+
+@pytest.fixture
+def play(clock, reader):
+    """Thả tool vào hồ giả, chạy tới khi nó tự dừng. Trả về (hồ, tool, nhật ký)."""
+    def run(tool=None, **lake):
+        lake, log = Lake(clock, **lake), []
+        f = fish.Fisher(lake, reader, log.append, **(tool or {}))
+        f.run()
+        return lake, f, log
+    return run
+
+
+def clean(lake):
+    return not any(lake.tally[k] for k in HURT)
+
+
+# ---- nhìn ----
+LOOKS = {"ranh": "xanh", "ranh-cham-do": "xanh", "ranh-loi-nhac": "xanh", "ranh-ho-xanh": "xanh", "ranh-x5": "xanh", "doi": "xám", "can": "tím",
+         "thanh-1": "tím", "thanh-2": "tím", "bay": "tím"}
+
+
+@pytest.mark.parametrize("name", [*LOOKS, *READ, "moc", "moc-het", "bo-suu-tap", "pinball", "pinball-2", "ai-man-chinh", "ai-ban-do", "ai-21-73", "ai-thang"])
+def test_nhan_ra_tung_khuc(name):
+    img = real(name)
+    assert fish.button(img) == LOOKS.get(name)
+    assert fish.dark(img) == (name in READ or name == "ai-thang")
+    if name in LOOKS:
+        assert fish.biting(img) == (name == "can")
+        assert bool(fish.bar(img)) == name.startswith("thanh")
+        assert fish.has_gift(img) == (name in ("ranh-cham-do", "ranh-loi-nhac"))
+        assert fish.cross(img)
+    if name in ("moc", "moc-het", "bo-suu-tap"):
+        assert (fish.prize(img) is not None) == (name == "moc")
+    assert fish.dark(real("may-khac"))
+
+
+def test_nut_x_khong_nham_voi_nut_khac():
+    assert all(fish.cross(real(n)) for n in ("moc", "bo-suu-tap", "ai-ban-do", "ai-thua"))
+    assert not any(fish.cross(real(n)) for n in ("pinball", "pinball-2", "ai-man-chinh", "ai-21-73", "ai-dang-danh"))
+
+
+def test_doc_vi_tri_con_truot():
+    rng = random.Random(1)
+    for _ in range(60):
+        w = rng.choice(ho_gia.WIDTHS)
+        lo = rng.randrange(fish.LEFT, fish.RIGHT - w)
+        x = rng.uniform(fish.LEFT, fish.RIGHT)
+        got = fish.bar(ho_gia.pulling(x, lo, lo + w))
+        assert abs(got[0] - x) < 3
+        if min(abs(x - lo), abs(x - lo - w)) > 35:   # con trượt không che mép
+            assert abs(got[1] - lo) < 3 and abs(got[2] - lo - w) < 3
+
+
+def test_doc_so_can_va_he_so_nhan(reader):
+    f = fish.Fisher(None, reader)
+    for name, rods, times in (("ranh", 532, 20), ("ranh-cham-do", 1332, 20), ("ranh-ho-xanh", 4870, 10), ("ranh-x5", 1548, 5)):
+        assert f.number(real(name)[fish.RODS]) == rods
+        assert f.multiplier(real(name)) == times
+    assert f.multiplier(real("ranh-loi-nhac")) is None   # lời nhắc che mất
+    assert f.number(real("doi")[fish.RODS]) is None      # đang chờ cá thì không hiện số cần
+    rng, unsure = random.Random(2), 0
+    numbers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 20, 99, 100, 111, 1000] + [rng.randrange(10, 10000) for _ in range(50)]
+    for n in numbers:
+        got = f.number(ho_gia.idle(n, 1)[fish.RODS])
+        assert got in (n, None), (n, got)   # thà nói chưa chắc chứ không đọc nhầm
+        unsure += got is None
+    assert unsure <= len(numbers) * 0.1
+    assert [f.multiplier(ho_gia.idle(9, n)) for n in ho_gia.STEPS] == ho_gia.STEPS
+
+
+@pytest.mark.parametrize("name", READ)
+def test_doc_ket_qua(reader, name):
+    assert fish.Fisher(None, reader).read(real(name)) == READ[name]
+
+
+def test_khong_phai_man_ket_qua(reader):
+    f = fish.Fisher(None, reader)
+    assert [f.read(img)[3] for img in (ho_gia.shop(), real("ai-thang"), real("may-khac"))] == ["", "", ""]
+
+
+# ---- câu ----
+def test_cau_het_can(play):
+    lake, f, log = play(rods=8, times=20, seed=3, mix={"xanh": 3, "quà": 1, "tím": 3, "vàng": 1})
+    assert lake.rods == 0 and lake.casts == [1] * 8   # hồ đang để x20, tool tự hạ về x1
+    assert log[-2] == "Dừng: hết cần câu." and clean(lake)
+    assert f.done == 8 and f.lost == 0 and f.misses == 0 and f.hits == lake.tally["trúng"]
+    pages = [READ[p] for _, p in lake.catch]
+    assert f.catch["quà"] == sum(p[1] is None for p in pages)
+    assert {k: n for k, n in f.records.items() if k} == {k: n for k in ("đội", "cá nhân", "máy chủ") if (n := sum(p[2] == k for p in pages))}
+    assert f.best[0] == max(p[1] or 0 for p in pages)
+
+
+@pytest.mark.parametrize("kind", ["tím", "vàng", "đỏ"])
+def test_keo_ca_hiem(play, kind):
+    lake, f, _ = play(rods=2, mix={kind: 1}, seed=5)
+    assert [k for k, p in lake.catch if p] == [kind] * 2 and clean(lake)
+    assert f.hits == 2 * ho_gia.ROUNDS[kind] and f.catch[kind] == 2
+
+
+def test_he_so_nhan_tu_giam_khi_gan_het(play):
+    lake, _, _ = play(dict(times=10), rods=27, mix={"xanh": 1})
+    assert lake.casts == [10, 10, 5, 1, 1] and lake.rods == 0 and clean(lake)
+
+
+def test_he_so_game_khong_co_thi_lay_so_nho_hon(play):
+    lake, _, _ = play(dict(times=30, casts=2), rods=500, mix={"xanh": 1})
+    assert lake.casts == [20, 20]
+
+
+def test_giu_lai_va_so_lan(play):
+    lake, _, log = play(dict(keep=3), rods=6, mix={"xanh": 1})
+    assert lake.rods == 3 and "giữ lại" in log[-2]
+    lake, f, _ = play(dict(casts=2), rods=9, mix={"quà": 1})
+    assert lake.rods == 7 and f.catch == {"quà": 2}
+
+
+def test_nhan_qua_moc(play):
+    lake, _, _ = play(rods=6, gift_every=2, mix={"xanh": 1})
+    assert lake.tally["nhận quà"] == 3 and lake.rods == 0 and clean(lake)
+    lake, _, _ = play(dict(claim=False), rods=4, gift_every=2, mix={"xanh": 1})
+    assert lake.tally["nhận quà"] == 0 and lake.rods == 0
+
+
+@pytest.mark.parametrize("start", ["bản đồ", "chính", "đội hình", "pinball", "màn khác", "tắt", "kết quả", "chờ"])
+def test_tu_tim_duong_vao(clock, reader, start):
+    lake, log = Lake(clock, rods=2, phase="rảnh" if start in ("kết quả", "chờ") else start, mix={"xanh": 1}), []
+    lake.kind = lake.page = "xanh"
+    if start in ("kết quả", "chờ"):   # bấm Bắt đầu lúc đang câu dở
+        lake.go(start, 3 if start == "chờ" else ho_gia.inf)
+    lake.running = start != "tắt"
+    fish.Fisher(lake, reader, log.append).run()
+    assert lake.rods == 0 and len(lake.casts) == 2 and not lake.tally["thoát nhầm"], log
+
+
+# ---- chuyện lạ ----
+def test_chua_co_su_kien(play):
+    lake, _, log = play(phase="pinball", tile=False)
+    assert "chưa thấy sự kiện" in log[-2] and not lake.casts
+
+
+@pytest.mark.parametrize("empty", ["im", "bảng"])
+def test_doc_nham_so_can_van_dung_khi_het(play, monkeypatch, empty):
+    """Máy đọc không ra số cần: câu tới khi game không cho nữa, hiện bảng mua thì đóng chứ không bấm vào."""
+    monkeypatch.setattr(fish.Fisher, "count", lambda self, img: None)
+    lake, _, log = play(rods=2, mix={"xanh": 1}, empty=empty)
+    assert lake.rods == 0 and "hết cần" in log[-2]
+    assert not lake.tally["bấm vào bảng mua"] and not lake.tally["thoát"]
+
+
+def test_doc_nham_mot_lan_khong_sao(reader, monkeypatch):
+    f = fish.Fisher(None, reader)
+    f.now, seen = 1, iter([50, 349, 48, None, 46, 145, 144, 143, 0])
+    monkeypatch.setattr(f, "number", lambda area: next(seen))
+    got = []
+    for _ in range(9):
+        got.append(f.count(real("ranh")))
+        f.open = False
+        f.hooked()
+    assert got == [50, 49, 48, 47, 46, 45, 144, 143, 142]   # 349 lạc lõng thì bỏ, 145-144 khớp nhau là vừa được thêm cần
+
+
+def test_tai_khoan_mo_o_may_khac(play, clock, reader):
+    """Đang câu mà bạn mở game trên điện thoại: tool dừng nhường. Vừa bấm Bắt đầu mà thấy bảng đó thì vào lại."""
+    lake, log = Lake(clock, rods=9, mix={"xanh": 1}), []
+    f = fish.Fisher(lake, reader, log.append)
+    note = f.note
+    f.note = lambda *a: (note(*a), f.done == 2 and lake.go("máy khác"))
+    f.run()
+    assert f.done == 2 and "máy khác" in log[-2] and not lake.tally["đăng nhập lại"] and not lake.tally["mở game"]
+    lake, _, log = play(rods=2, phase="máy khác", mix={"xanh": 1})
+    assert lake.tally["đăng nhập lại"] == 2 and lake.rods == 0
+
+
+def test_mat_mang_thi_bam_nut_cua_bang(clock):
+    """Bảng hệ thống khác, như mất mạng: bấm nút của bảng, mãi không tắt thì để phần gỡ kẹt lo."""
+    img = real("may-khac")
+    words = type("", (), {"line": lambda self, img: ("Thông Báo Hệ Thống", 1), "read": lambda self, img: [fish.Word("Mất kết nối mạng", 450, 700)]})()
+    lake, log = Lake(clock, phase="máy khác"), []
+    f = fish.Fisher(lake, words, log.append)
+    f.open = f.starting = 0
+    f.go = lambda at: log.append(at)
+    for _ in range(20):
+        f.other(img)
+    assert log == [climb.RESTART] * 15
+
+
+def test_game_bi_tat_giua_chung(play, clock, reader):
+    lake, log = Lake(clock, rods=5, mix={"xanh": 1}), []
+    f = fish.Fisher(lake, reader, log.append)
+    note = f.note
+    f.note = lambda *a: (note(*a), f.done == 2 and lake.close(None))
+    f.run()
+    assert lake.rods == 0 and lake.tally["mở game"] == 1 and "Game chưa mở, tool tự mở." in log
+
+
+def test_gia_lap_loi(play):
+    lake, f, _ = play(rods=3, errors=(5, 6, 40), mix={"xanh": 1})
+    assert lake.rods == 0 and f.done == 3
+    _, _, log = play(errors=(-1,))
+    assert log[-2] == "Dừng: Giả lập không phản hồi."
+
+
+def test_ket_mai_mot_khuc(play):
+    lake, _, log = play(rods=3, phase="chờ")   # cá không bao giờ cắn: mở lại game một lần rồi câu tiếp
+    assert lake.tally["mở game"] == 1 and "Bị kẹt, tool tắt game rồi mở lại." in log
+
+
+def test_bam_dung_la_dung_ngay(play, clock, reader):
+    lake = Lake(clock, rods=9)
+    f = fish.Fisher(lake, reader, lambda s: None)
+    f.log = lambda s: s.startswith("Lần 1") and f.stop()
+    before = f.note
+    f.note = lambda *a: (before(*a), setattr(lake, "stop_at", clock.t))
+    f.run()
+    assert f.done == 1 and clock.t - lake.stop_at < 1
+
+
+def test_mat_ca_lien_tuc_thi_dung(play, monkeypatch):
+    monkeypatch.setattr(fish, "bar", lambda img: None)   # game đổi hình thanh kéo, tool không nhận ra
+    lake, _, log = play(rods=9, mix={"tím": 1})
+    assert "5 lần liền" in log[-2] and lake.rods == 4
+
+
+# ---- canh giờ ----
+RARE = {"tím": 30, "vàng": 15, "đỏ": 5}
+
+
+@pytest.mark.parametrize("machine,least", [({}, 1), (dict(lag=(0.15, 0.03)), 0.99), (dict(lag=(0.3, 0.05)), 0.97), (dict(frame=0.1), 0.99),
+                                           (dict(spike=0.1), 0.95), (dict(deaf=0.03), 0.99), (dict(speed=444), 0.99), (dict(speed=200), 0.99)])
+def test_canh_vung_vang(clock, monkeypatch, machine, least):
+    ho_gia.eyes_off(monkeypatch)
+    hits = misses = lost = 0
+    for seed in range(4):
+        lake = Lake(clock, seed=seed, rods=100, drawn=False, mix=RARE, **machine)
+        f = fish.Fisher(lake, None, lambda s: None)
+        f.run()
+        hits, misses, lost = hits + lake.tally["trúng"], misses + lake.tally["trượt"], lost + lake.tally["mất cá"]
+        assert lake.rods == 0 and f.done == len(lake.casts) == 100
+    assert lost <= (least < 0.98) and hits / (hits + misses) >= least, (hits, misses, lost)   # máy trễ 0,3 giây thì cho mất 1 trên 400 con
+
+
+def test_con_truot_dung_yen_thi_khong_bam():
+    f = fish.Fisher(None, None)
+    assert f.due([(i * 0.02, 400) for i in range(9)], 350, 450) is None
+    assert f.due([(i * 0.02, 400 + 6 * i) for i in range(9)], 440, 560) is not None

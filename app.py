@@ -1,0 +1,201 @@
+"""Cửa sổ chính: chọn tool bên trái, cài đặt và chạy bên phải. Mở bằng chay.bat."""
+import msvcrt
+import os
+import queue
+import re
+import sys
+import tempfile
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import customtkinter as ctk
+
+if "--trung" in sys.argv:   # chay-trung.bat, phải đặt trước khi nạp coc
+    os.environ["COC_BAN"] = "trung"
+
+from coc.ban import MARK, TRUNG
+from coc.device import Device, DeviceError
+from coc.tools import TOOLS
+from coc.vision import Reader
+
+BG, CARD, LINE, YELLOW, RED = "#12291f", "#1b382d", "#3d6b57", "#f5bd2f", "#d9534f"
+DARK = "#2b2100"   # chữ trên nền vàng
+NO_DEVICE = "Chưa thấy giả lập"
+LOCKS = Path(tempfile.gettempdir())
+LOG = Path(__file__).parent / f"nhat-ky{MARK}.txt"   # chép lại những gì hiện trong ô nhật ký, mỗi lần bấm Bắt đầu là ghi mới
+
+
+@contextmanager
+def only_one(serial):
+    """Mỗi giả lập chỉ cho một cửa sổ điều khiển, hai cửa sổ cùng bấm là rối."""
+    with open(LOCKS / f"coc-tool-{re.sub('[^0-9A-Za-z]', '-', serial)}.lock", "w") as f:
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)   # đóng tệp hay tắt app là tự mở khóa
+        except OSError:
+            raise RuntimeError("đang có cửa sổ COC Tool khác chạy trên giả lập này, bấm Dừng ở đó trước.") from None
+        yield
+
+
+class App(ctk.CTk):
+    def __init__(self):
+        super().__init__(fg_color=BG)
+        self.title("COC Tool - bản Trung" if TRUNG else "COC Tool")
+        self.geometry("660x700+60+20")
+        self.minsize(620, 540)
+        self.logs, self.thread, self.runner, self.halt, self.reader = queue.Queue(), None, None, False, None
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        side = ctk.CTkFrame(self, fg_color=CARD, corner_radius=0)
+        side.grid(row=0, column=0, sticky="ns")
+        ctk.CTkLabel(side, text="Chọn tool", text_color=YELLOW, font=ctk.CTkFont(size=16, weight="bold")).pack(
+            anchor="w", padx=16, pady=(18, 8))
+        self.main = ctk.CTkFrame(self, fg_color="transparent")
+        self.main.grid(row=0, column=1, sticky="nsew", pady=8)
+
+        top = self.card(self.main)
+        top.pack(fill="x", padx=14, pady=6)
+        self.device = ctk.CTkComboBox(top, values=[], state="readonly", width=270)
+        self.device.pack(side="left", padx=12, pady=12)
+        ctk.CTkButton(top, text="Làm mới", width=100, fg_color=LINE, command=self.refresh).pack(side="right", padx=12)
+
+        place = ctk.CTkFrame(self.main, fg_color="transparent")   # chỗ hiện bảng cài đặt của tool đang chọn
+        place.pack(fill="x", padx=14, pady=6)
+        self.buttons, self.panels = {}, {}
+        for tool in TOOLS:
+            self.buttons[tool.name] = ctk.CTkButton(side, text=tool.name, anchor="w", width=140, height=42,
+                                                    hover_color=LINE, command=lambda t=tool: self.choose(t))
+            self.buttons[tool.name].pack(fill="x", padx=10, pady=3)
+            self.panels[tool.name] = self.panel(place, tool)
+
+        row = ctk.CTkFrame(self.main, fg_color="transparent")
+        row.pack(fill="x", padx=14, pady=6)
+        self.start_btn = ctk.CTkButton(row, text="Bắt đầu", height=42, fg_color=YELLOW, hover_color="#d9a520",
+                                       text_color=DARK, command=self.start)
+        self.start_btn.pack(side="left", expand=True, fill="x", padx=(0, 5))
+        self.stop_btn = ctk.CTkButton(row, text="Dừng", height=42, fg_color=RED, hover_color="#b94340",
+                                      state="disabled", command=self.stop)
+        self.stop_btn.pack(side="left", expand=True, fill="x", padx=(5, 0))
+
+        self.out = ctk.CTkTextbox(self.main, fg_color=CARD, border_color=LINE, border_width=1, wrap="word", state="disabled")
+        self.out.pack(fill="both", expand=True, padx=14, pady=6)
+
+        self.choose(TOOLS[0])
+        self.refresh()
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.after(150, self.poll)
+
+    def card(self, parent):
+        return ctk.CTkFrame(parent, fg_color=CARD, border_color=LINE, border_width=1)
+
+    def panel(self, parent, tool):
+        """Bảng cài đặt của một tool, dựng từ danh sách ô trong coc/tools.py."""
+        box = self.card(parent)
+        ctk.CTkLabel(box, text=tool.hint, anchor="w", justify="left", wraplength=410).pack(fill="x", padx=12, pady=(10, 4))
+        box.numbers, box.switches = {}, {}
+        for key, label, value, *_ in tool.numbers:
+            row = ctk.CTkFrame(box, fg_color="transparent")
+            row.pack(fill="x", padx=12, pady=3)
+            ctk.CTkLabel(row, text=label).pack(side="left")
+            box.numbers[key] = ctk.CTkEntry(row, width=70)
+            box.numbers[key].insert(0, str(value))
+            box.numbers[key].pack(side="right")
+        for key, label, on in tool.switches:
+            box.switches[key] = ctk.CTkSwitch(box, text=label, progress_color=YELLOW)
+            if on:
+                box.switches[key].select()
+            box.switches[key].pack(anchor="w", padx=12, pady=(6, 0))
+        box.winfo_children()[-1].pack_configure(pady=(6, 12))
+        return box
+
+    def choose(self, tool):
+        self.tool = tool
+        for name, panel in self.panels.items():
+            chosen = name == tool.name
+            self.buttons[name].configure(fg_color=YELLOW if chosen else "transparent",
+                                         text_color=DARK if chosen else "white")
+            if chosen:
+                panel.pack(fill="x")
+            else:
+                panel.pack_forget()
+
+    def values(self):
+        """Các ô cài đặt của tool đang chọn. Ô nhập sai thì báo lỗi ValueError."""
+        box, out = self.panels[self.tool.name], {}
+        for key, label, _, low, high in self.tool.numbers:
+            text = box.numbers[key].get().strip()
+            if not text.isdigit() or not low <= int(text) <= high:
+                raise ValueError(f"{label}: nhập số từ {low} đến {high}.")
+            out[key] = int(text)
+        return out | {key: bool(s.get()) for key, s in box.switches.items()}
+
+    def say(self, text, mode="a"):
+        text = f"{time.strftime('%H:%M')} {text}\n"
+        self.out.configure(state="normal")
+        self.out.insert("end", text)
+        self.out.see("end")
+        self.out.configure(state="disabled")
+        try:
+            with LOG.open(mode, encoding="utf-8") as f:
+                f.write(text)
+        except OSError:   # tệp đang bị chương trình khác giữ thì thôi
+            pass
+
+    def refresh(self):
+        try:
+            found = Device.list()
+        except (DeviceError, OSError) as e:
+            found = []
+            self.say(str(e))
+        self.device.configure(values=found)
+        self.device.set(found[0] if found else NO_DEVICE)
+
+    def start(self):
+        if self.device.get() == NO_DEVICE:
+            self.refresh()
+        if self.device.get() == NO_DEVICE:
+            return self.say("Mở giả lập và bật ADB, rồi bấm Làm mới.")
+        try:
+            values = self.values()
+        except ValueError as e:
+            return self.say(str(e))
+        self.start_btn.configure(state="disabled")
+        self.stop_btn.configure(state="normal")
+        self.runner, self.halt = None, False
+        self.say(f"--- {self.tool.name} ---", "w")
+        self.thread = threading.Thread(target=self.work, args=(self.tool, self.device.get(), values), daemon=True)
+        self.thread.start()
+
+    def work(self, tool, serial, values):
+        try:
+            with only_one(serial):
+                self.reader = self.reader or Reader()
+                self.runner = tool.make(Device(serial), self.reader, self.logs.put, values)
+                if not self.halt:
+                    self.runner.run()
+        except Exception as e:
+            self.logs.put(f"Lỗi: {e}")
+
+    def stop(self):
+        self.halt = True
+        if self.runner:
+            self.runner.stop()
+
+    def poll(self):
+        while not self.logs.empty():
+            self.say(self.logs.get())
+        if self.thread and not self.thread.is_alive() and self.logs.empty():
+            self.thread = None
+            self.start_btn.configure(state="normal")
+            self.stop_btn.configure(state="disabled")
+        self.after(150, self.poll)
+
+    def close(self):
+        self.stop()
+        self.destroy()
+
+
+if __name__ == "__main__":
+    App().mainloop()

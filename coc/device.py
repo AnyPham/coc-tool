@@ -1,0 +1,197 @@
+"""Nói chuyện với giả lập: chụp màn hình và bấm."""
+import ctypes
+import glob
+import re
+import socket
+import subprocess
+import time
+import zlib
+from functools import lru_cache
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class DeviceError(Exception):
+    pass
+
+
+MUMU_PORT = 16384   # cổng ADB của máy MuMu số 0, mỗi máy sau cộng thêm 32
+
+
+def find_mumu():
+    """Thư mục cài MuMu, None nếu chưa cài."""
+    found = [p for drive in "CED" for p in glob.glob(drive + ":/Program Files/Netease/MuMuPlayer*/nx_main/adb.exe")]
+    return Path(found[0]).parent.parent if found else None
+
+
+def find_adb():
+    found = [p for drive in "ECD" for p in glob.glob(drive + ":/LDPlayer/*/adb.exe")]
+    if found:
+        return sorted(found, key=lambda p: "LDPlayer9" not in p)[0]
+    if find_mumu():
+        return str(find_mumu() / "nx_main" / "adb.exe")
+    raise DeviceError("Không tìm thấy adb.exe của LDPlayer hay MuMu.")
+
+
+def mumu_index(serial):
+    """Số thứ tự máy MuMu của một địa chỉ ADB, None nếu là LDPlayer."""
+    port = int(re.search(r"\d+$", serial)[0])
+    return (port - MUMU_PORT) // 32 if port >= MUMU_PORT else None
+
+
+def _open(port):
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+@lru_cache(maxsize=None)
+def _window(dll, index, pid):
+    """Tay cầm để chụp cửa sổ LDPlayer số index đang chạy với mã tiến trình pid."""
+    make = ctypes.WinDLL(dll).CreateScreenShotInstance
+    make.argtypes, make.restype = [ctypes.c_uint, ctypes.c_uint], ctypes.c_void_p
+    return make(index, pid)
+
+
+class Grabber:
+    """Chụp thẳng từ LDPlayer bằng ldopengl64.dll đi kèm, 0,01 giây một ảnh.
+
+    Lệnh screencap của Android mất 0,3 giây, và mỗi lần chụp LDPlayer giữ luôn chừng 6 MB không trả,
+    tool chạy hơn nửa tiếng là máy hết bộ nhớ.
+    """
+    TURN = {90: cv2.ROTATE_90_COUNTERCLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_CLOCKWISE}
+
+    def __init__(self, folder, serial, turn):
+        index = (int(re.search(r"\d+$", serial)[0]) - 5554) // 2   # emulator-5554 và 127.0.0.1:5555 đều là máy số 0
+        out = subprocess.run([folder / "ldconsole.exe", "list2"], capture_output=True, timeout=15, creationflags=NO_WINDOW)
+        rows = [line.split(",") for line in out.stdout.decode("utf-8", "replace").splitlines()]
+        pid, _, width, height, _ = map(int, next(row for row in rows if row[0] == str(index))[-5:])
+        self.size, self.turn = (height, width), self.TURN.get(turn)
+        self.at = _window(str(folder / "ldopengl64.dll"), index, pid)
+        self.cap = ctypes.WINFUNCTYPE(ctypes.c_void_p)(1, "cap")
+
+    def shot(self):
+        data = self.at and self.cap(ctypes.c_void_p(self.at))
+        if not data:
+            return None
+        h, w = self.size
+        img = np.ctypeslib.as_array(ctypes.cast(data, ctypes.POINTER(ctypes.c_ubyte * (h * w * 3))).contents).reshape(h, w, 3)
+        img = cv2.flip(img, 0)   # ảnh gốc lộn ngược
+        return img if self.turn is None else cv2.rotate(img, self.turn)
+
+
+class MumuGrabber:
+    """Chụp thẳng từ MuMu bằng external_renderer_ipc.dll đi kèm, cũng 0,01 giây một ảnh."""
+    links = {}   # máy số mấy: (dll, tay cầm), giữ lại để khỏi nối lại mỗi lần
+
+    def __init__(self, folder, index):
+        self.index = index
+        if index not in self.links:
+            dll = ctypes.CDLL(str(folder / "nx_main" / "sdk" / "external_renderer_ipc.dll"))
+            dll.nemu_connect.argtypes = [ctypes.c_wchar_p, ctypes.c_int]
+            self.links[index] = dll, dll.nemu_connect(str(folder), index)
+
+    def shot(self):
+        if self.index not in self.links:
+            return None
+        dll, link = self.links[self.index]
+        w, h = ctypes.c_int(), ctypes.c_int()
+
+        def capture(size, data):   # số 0 đầu là màn hình chính
+            return dll.nemu_capture_display(link, 0, size, ctypes.byref(w), ctypes.byref(h), data)
+        if link and capture(0, None) == 0 and w.value > 0 and h.value > 0:
+            img = np.empty((h.value, w.value, 4), np.uint8)
+            if capture(img.nbytes, img.ctypes.data_as(ctypes.c_void_p)) == 0:
+                return cv2.cvtColor(cv2.flip(img, 0), cv2.COLOR_RGBA2BGR)   # ảnh gốc lộn ngược
+        if link:
+            dll.nemu_disconnect(link)
+        del self.links[self.index]   # MuMu vừa tắt hay mở lại: lần sau nối lại
+        return None
+
+
+class Device:
+    def __init__(self, serial, adb=None):
+        self.serial = serial
+        self.adb = adb or find_adb()
+        self.grabber, self.recheck = None, 0
+
+    @staticmethod
+    def list(adb=None):
+        adb = adb or find_adb()
+        for port in (range(MUMU_PORT, MUMU_PORT + 4 * 32, 32) if find_mumu() else ()):   # MuMu không tự hiện, phải gọi nối
+            if _open(port):
+                subprocess.run([adb, "connect", f"127.0.0.1:{port}"], capture_output=True, timeout=15, creationflags=NO_WINDOW)
+        out = subprocess.run([adb, "devices"], capture_output=True, text=True,
+                             timeout=15, creationflags=NO_WINDOW).stdout
+        return [l.split("\t")[0] for l in out.splitlines() if l.endswith("\tdevice")]
+
+    def _run(self, *args):
+        try:
+            r = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True,
+                               timeout=20, creationflags=NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise DeviceError("Giả lập không phản hồi.")
+        if r.returncode != 0:
+            raise DeviceError(r.stderr.decode("utf-8", "replace").strip() or "Lệnh ADB bị lỗi.")
+        return r.stdout
+
+    def _grab(self):
+        """Ảnh chụp thẳng từ giả lập, None nếu máy này không dùng được cách đó."""
+        try:
+            if time.time() > self.recheck:   # LDPlayer mở lại hoặc màn hình xoay thì 10 giây sau biết
+                self.grabber, self.recheck = None, time.time() + 10
+                index = mumu_index(self.serial)
+                if index is not None:
+                    self.grabber = MumuGrabber(find_mumu(), index)
+                    return self.grabber.shot()
+                turn = re.search(rb"ROTATION_(\d+)", self._run("shell", "dumpsys window displays | grep -m1 mCurrentRotation"))
+                self.grabber = Grabber(Path(self.adb).parent, self.serial, int(turn[1]))
+            return self.grabber and self.grabber.shot()
+        except (OSError, ValueError, TypeError, StopIteration, subprocess.TimeoutExpired):
+            return None
+
+    def screenshot(self):
+        img = self._grab()
+        if img is not None:
+            return img
+        # Ảnh thô nén nhẹ nhanh gần gấp đôi PNG: 16 byte đầu là rộng, cao, kiểu màu (1 = RGBA), rồi tới điểm ảnh.
+        try:
+            data = zlib.decompress(self._run("exec-out", "screencap | gzip -1"), 31)
+        except zlib.error:
+            data = b""
+        if data and len(data) > 16:
+            w, h, kind = (int(v) for v in np.frombuffer(data[:12], np.uint32))
+            if kind == 1 and len(data) == 16 + w * h * 4:
+                return cv2.cvtColor(np.frombuffer(data, np.uint8, offset=16).reshape(h, w, 4), cv2.COLOR_RGBA2BGR)
+        data = self._run("exec-out", "screencap", "-p")
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
+        if img is None:
+            raise DeviceError("Không chụp được màn hình.")
+        return img
+
+    def swipe(self, x1, y1, x2, y2, ms=700):
+        self._run("shell", "input", "swipe", *(str(int(v)) for v in (x1, y1, x2, y2, ms)))
+
+    def shell(self, steps):
+        """Chạy nhiều thao tác trong một lệnh cho nhanh."""
+        self._run("shell", "; ".join(steps))
+
+    def front(self):
+        """Tên gói của app đang mở trên màn hình, None nếu chưa rõ."""
+        m = re.search(r"mCurrentFocus=.* ([\w.]+)/", self._run("shell", "dumpsys window | grep mCurrentFocus").decode("utf-8", "replace"))
+        return m and m[1]
+
+    def open(self, package):
+        """Mở app. Trả về True nếu app vẫn đang chạy ngầm, chỉ bị đẩy ra ngoài."""
+        out = self._run("shell", f'pidof {package}; am start -n "$(cmd package resolve-activity --brief {package} | tail -n 1)"')
+        return out[:1].isdigit()
+
+    def close(self, package):
+        self._run("shell", "am", "force-stop", package)
+
+    def tap(self, x, y):
+        self._run("shell", "input", "tap", str(int(x)), str(int(y)))

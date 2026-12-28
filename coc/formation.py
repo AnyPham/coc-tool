@@ -1,0 +1,77 @@
+"""Đội hình từng ải lấy từ critterformations.com, lưu lại để không tải nhiều lần."""
+import html
+import json
+import re
+import time
+import urllib.request
+from pathlib import Path
+
+SITE = "https://critterformations.com"
+HERE = Path(__file__).parent.parent / "doi-hinh"
+
+
+def _get(path):
+    req = urllib.request.Request(SITE + path, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.read()
+
+
+def parse(page):
+    """{"21-73": [{"level", "team": [[tên, bậc, hàng, cột]]}]}, hàng và cột đếm từ 1."""
+    out = {}
+    for art in re.findall(r'<article class="stage".*?</article>', page, re.S):
+        chapter = re.search(r'data-chapter="(\d+)"', art)[1]
+        stages = re.search(r'data-stages="([\d,]+)"', art)[1].split(",")
+        level = re.search(r"Lv\.(\d+)", art)
+        team = [[html.unescape(n), int(t), int(r), int(c)] for n, t, r, c in
+                re.findall(r'title="([^"]+?) · T(\d) · hàng (\d), cột (\d)"', art)]
+        for s in stages:
+            out.setdefault(f"{chapter}-{s}", []).append({"level": level and int(level[1]), "team": team})
+    return out
+
+
+def chapter(n, days=7):
+    f = HERE / f"chuong-{n}.json"
+    if f.exists() and time.time() - f.stat().st_mtime < days * 86400:
+        return json.loads(f.read_text("utf-8"))
+    try:
+        page = _get(f"/vi/chapter/{n}/").decode("utf-8")
+    except OSError:
+        if f.exists():   # mất mạng thì dùng bản cũ
+            return json.loads(f.read_text("utf-8"))
+        raise
+    data = parse(page)
+    for src in sorted(set(re.findall(r'src="(/sprites/[\w-]+\.png)"', page))):
+        img = HERE / "thu" / src.split("/")[-1]
+        if not img.exists():
+            img.write_bytes(_get(src))
+            time.sleep(0.1)
+    if data:
+        f.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
+    return data
+
+
+def forget(stage):
+    """Qua ải rồi thì xóa đội hình đã tải của ải đó và các ải trước, chỉ giữ thứ còn dùng."""
+    done = [int(n) for n in stage.split("-")]
+    for f in (*HERE.glob("khac-*.json"), *HERE.glob("chuong-*.json")):
+        last = [int(n) for n in f.stem.split("-")[1:]] + [99]   # tệp của cả chương thì tính là ải cuối chương
+        if last[:2] <= done:
+            f.unlink()
+
+
+def others(stage):
+    """Đội hình khác của ải trên tatariwiki.com, cùng kiểu với chapter()."""
+    f = HERE / f"khac-{stage}.json"
+    if f.exists():
+        return json.loads(f.read_text("utf-8"))
+    req = urllib.request.Request("https://tatariwiki.com/campaign/" + stage.replace("-", "/"), headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        page = r.read().decode("utf-8").replace('\\"', '"')
+    start, teams = page.find('"lineups":['), []
+    if start >= 0:
+        for x in json.JSONDecoder().raw_decode(page[start + 10:])[0]:
+            if not x.get("loss") and len(x["units"]) >= 12:
+                teams.append({"level": x.get("player"), "team": [[u["slug"], 0, u["row"], u["col"]] for u in x["units"]]})
+    f.write_text(json.dumps(teams), "utf-8")
+    return teams
