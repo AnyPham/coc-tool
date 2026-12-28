@@ -2,6 +2,7 @@
 import ctypes
 import gzip
 import json
+import os
 import re
 import subprocess
 import sys
@@ -291,6 +292,35 @@ def test_ldplayer_mo_lai_mang_dia_chi_khac_thi_theo_dia_chi_do(monkeypatch, show
     with pytest.raises(device.DeviceError):
         d.shell([])
     assert d.serial == want
+
+
+@pytest.mark.parametrize("crash, opened", [("vừa sập", 1), ("sập từ hôm qua", 0), ("người dùng tự tắt", 0), ("đang chạy", 0)])
+def test_ldplayer_tu_sap_thi_mo_lai(monkeypatch, tmp_path, crash, opened):
+    """29/12 lúc 5h25: LDPlayer tự sập giữa chừng, để lại tệp ghi lỗi. Tool phải tự mở lại, còn người dùng tự tắt thì đừng mở."""
+    now, on, calls = [1e6], [True], []
+    monkeypatch.setattr(device.subprocess, "run", lambda cmd, **k: type("", (), {"returncode": int(not on[0]), "stderr": b"adb.exe: device '127.0.0.2:5555' not found", "stdout": b"ok"}))
+    monkeypatch.setattr(device.Device, "list", staticmethod(lambda adb=None: []))
+    monkeypatch.setattr(device, "time", type("", (), {"time": staticmethod(lambda: now[0])}))
+    monkeypatch.setattr(device, "ld_machines", lambda folder: {0: (on[0] or crash == "đang chạy", 77 if on[0] or crash == "đang chạy" else -1, 1600, 900)})
+    monkeypatch.setattr(device, "ldconsole", lambda folder, *args: calls.append((folder, *args)) or "")
+    (tmp_path / "log").mkdir()
+    d = device.Device("127.0.0.2:5555", "adb")
+    d.home = tmp_path
+    d.shell([])
+    if crash != "người dùng tự tắt":
+        file = tmp_path / "log" / "2026-12-29 crash 20708_0.txt"
+        file.write_text("Module=dnplayer.exe", "utf-8")
+        os.utime(file, (now[0] - 86400,) * 2 if crash == "sập từ hôm qua" else (now[0] + 2,) * 2)
+    on[0] = False
+    for _ in range(20):   # một phút sau LDPlayer vẫn chưa lên: không mở chồng thêm lần nữa
+        now[0] += 3
+        with pytest.raises(device.DeviceError, match="tự sập" if opened else "not found"):
+            d.shell([])
+    assert calls == [(tmp_path, "launchex", "--index", "0", "--packagename", ban.GAME)] * opened
+    now[0] += 200   # mở rồi mà lại tắt ngay thì thử lần nữa
+    with pytest.raises(device.DeviceError):
+        d.shell([])
+    assert len(calls) == 2 * opened
 
 
 @pytest.mark.parametrize("front, packages, fit", [

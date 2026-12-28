@@ -58,11 +58,11 @@ def fishing(device, reader, log, v):
 TOOLS = [
     Tool("Tìm cổ vật", "Mở màn Phiêu Lưu Cổ Vật trong game rồi bấm Bắt đầu.", artifacts,
          [("win", "Không có kỷ lục: đánh khi tỷ lệ thắng từ (%)", 0, 0, 100),
-          ("rounds", "Số lượt (0 = tới khi hết đuốc)", 1, 0, 9999),
+          ("rounds", "Số lượt (0 = tới khi hết đuốc)", 0, 0, 9999),
           ("keep", "Giữ lại ít nhất (đuốc)", 0, 0, 99999),
           ("mult", "Hệ số nhân tối đa", 1, 1, 100)],
          [("protect", "Có cổ vật phá kỷ lục thì gặp Zobo là rút lui", True),
-          ("watch", "Chỉ xem, không bấm", True)]),
+          ("watch", "Chỉ xem, không bấm", False)]),
     Tool("Chạy ải", "Bấm Bắt đầu là tool tự vào ải, sắp đội hình theo critterformations.com rồi đánh. "
                     "Không qua thì đổi đội khác, hết đội thì tự xếp.", stages,
          [("rounds", "Số ải (0 = chạy tới khi không qua được)", 0, 0, 9999),

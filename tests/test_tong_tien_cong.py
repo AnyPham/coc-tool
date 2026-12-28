@@ -1,4 +1,5 @@
 """Tổng tiến công: nhìn ảnh thật (bản Trung chụp trên MuMu 27/12/2026, bản Việt trên LDPlayer 28/12), còn luồng thì chạy với game giả."""
+import itertools
 import os
 import subprocess
 import sys
@@ -6,6 +7,7 @@ import time
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pytest
 
 import chat_gia
@@ -186,11 +188,14 @@ def chat(anh):
             "chat kênh khuất": chat_gia.chat(tab=4, top=-400), "bảng 0": board(WAIT, "Tham Gia", "Tham Gia"), "bảng 1": board(WAIT, WAIT, "Tham Gia"), "bảng 2": board(WAIT, WAIT, WAIT)}
 
 
-def watch(anh, chat, reader, clock, moves, at="loa"):
+def watch(anh, chat, reader, clock, moves, at="loa", blind=None):
     """Canh loa một lượt trên game giả, bản đồ không hiện thẻ nào: (máy giả, tool, các câu báo)."""
     may = May(anh | chat | {"bản đồ": anh["ban-do-vang"], "xong": anh["ban-do-vang"]}, at,
               {("loa", *GOLD): "bản đồ", ("bản đồ", *climb.CLOSE): "nha", ("xong", *climb.CLOSE): "nha", ("bản đồ", *CHAT): "chat", ("xong", *CHAT): "chat đã xin",
                **{(n, *climb.CLOSE): "bản đồ" for n in chat}, ("chat đã xin", *climb.CLOSE): "xong", ("bảng 2", *climb.CLOSE): "xong"} | moves)
+    if blind:   # cứ mấy ảnh thì có một ảnh chụp trúng lúc màn đang đổi, không nhìn ra gì
+        shot, count = may.screenshot, itertools.count()
+        may.screenshot = lambda: np.full_like(shot(), 90) if next(count) % blind == 1 else shot()
     w = Watcher(may, reader, (said := []).append)
     w.wait = lambda seconds: (clock.__setitem__(0, clock[0] + seconds), w.check())
     w.step(may.screenshot())
@@ -226,6 +231,13 @@ def test_viet_ban_do_khong_thay_thi_vao_chat_xin(anh, chat, reader, clock):
     may, w, said = watch(anh, chat, reader, clock, {("chat", 524, 744): "bảng 0"} | SIGN)
     assert may.at == "nha" and w.rally.joined == 2 and ZOOM not in may.taps, (may.at, may.taps, said)
     assert any("ở ô (9, 21)" in s for s in said) and any("4 phút 56 giây nữa đánh" in s for s in said), said
+
+
+@pytest.mark.parametrize("blind", [2, 3, 50])
+def test_viet_lo_mot_anh_nhin_khong_ra_thi_nhin_lai(anh, chat, reader, clock, blind):
+    """29/12: ngay lần nhìn đầu tiên không ra màn nào thì tool đứng chờ, không bấm vào bản đồ nữa."""
+    may, w, said = watch(anh, chat, reader, clock, {("chat", 524, 744): "bảng 0"} | SIGN, blind=blind)
+    assert may.at == "nha" and w.rally.joined == 2, (may.at, may.taps, said)
 
 
 def test_viet_chat_mo_thang_bang_xin_vao(anh, chat, reader, clock):

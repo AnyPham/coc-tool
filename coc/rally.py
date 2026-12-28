@@ -170,6 +170,15 @@ class Rally:
             self.tool.unstick(img)
         return img, now
 
+    def steady(self):
+        """Như look(), nhưng lỡ có một ảnh nhìn không ra thì nhìn lại, đừng vội bỏ cuộc."""
+        for _ in range(3):
+            img, now = self.look()
+            if now:
+                break
+            self.tool.wait(0.4)
+        return img, now
+
     def place(self, img):
         if img.shape[:2] != SIZE:
             return None
@@ -205,7 +214,7 @@ class Rally:
         return green(img, 1465, 1545, 170, 870) > 0.5 and not is_money(self.button(img) or "")
 
     def until(self, where, seconds, *spots):
-        """Chờ tới khi thấy màn where (hoặc một trong các màn đó), giữa chừng cứ 3 giây lại bấm một chỗ trong spots nếu màn chưa đổi.
+        """Chờ tới khi thấy màn where (hoặc một trong các màn đó), giữa chừng cứ 3 giây lại bấm một chỗ trong spots nếu còn ở màn lúc đầu.
 
         Trả về ảnh hoặc None, còn self.at là màn đang thấy.
         """
@@ -215,8 +224,8 @@ class Rally:
             img, now = self.look()
             if now in where:
                 return img
-            start = start or now or "?"
-            if now == start and time.time() > last + 3 and (at := next(spots)):
+            start = start or now   # lần đầu nhìn không ra thì lấy lần sau, đừng đứng chờ mãi
+            if now and now == start and time.time() > last + 3 and (at := next(spots)):
                 self.tool.device.tap(*at)
                 last = time.time()
             self.tool.wait(0.4)
@@ -313,7 +322,7 @@ class Rally:
         """Đang ở bảng danh sách: bấm Tham Gia ở từng dòng còn xanh. Bấm được thì nút của dòng đó thành xám."""
         skip, before, last = 0, self.joined, None
         for _ in range(20):
-            img, now = self.look()
+            img, now = self.steady()
             if now != "danh sách":
                 break
             rows = bars(img, ROW)
@@ -323,7 +332,7 @@ class Rally:
                 if not is_money(self.tool.reader.line(img[y - 36:y + 36, 590:812])[0]):
                     self.tool.device.tap(700, y)
                     self.tool.wait(1.2)
-                    img, now = self.look()
+                    img, now = self.steady()
                     if now == "bảng":
                         return self.ask(img, time.time() + self.left(img))
                     if now == "danh sách" and len(bars(img, ROW)) < len(rows):
@@ -376,7 +385,7 @@ class Rally:
             if drag:
                 self.tool.device.swipe(72, 700 - drag / 2, 72, 700 + drag / 2, 500)
             self.tool.wait(1)   # tin nhắn hiện sau khung chat một nhịp
-            img, now = self.look()
+            img, now = self.steady()
             if now != "chat":
                 return None
             y = shield(img)
@@ -385,7 +394,7 @@ class Rally:
             if y:
                 self.tool.device.tap(72, y)
                 self.tool.wait(1.5)
-                img, now = self.look()
+                img, now = self.steady()
                 return img if now == "chat" else None
         self.tool.log("   Không thấy kênh liên minh trong chat.")
         return None
@@ -403,7 +412,7 @@ class Rally:
             if turn < 2:   # xem tin cũ hơn
                 self.tool.device.swipe(520, 500, 520, 1150, 500)
                 self.tool.wait(1.2)
-                img, now = self.look()
+                img, now = self.steady()
                 img = img if now == "chat" else None
         return None
 

@@ -136,6 +136,7 @@ def ld_names(index):
     return f"emulator-{5554 + 2 * index}", f"127.0.0.1:{5555 + 2 * index}", f"127.0.0.2:{5555 + 2 * index}"
 
 
+REOPENING = 180   # giây, LDPlayer sập thì chờ nó mở lại chừng này rồi mới mở lần nữa
 LD_PORTS = range(5555, 5563, 2)   # tìm 4 máy LDPlayer đầu
 LD_ALL = {name for index in range(len(LD_PORTS)) for name in ld_names(index)}
 
@@ -263,6 +264,8 @@ class Grabber:
     def __init__(self, folder, serial):
         index = ld_index(serial)
         _, pid, width, height = ld_machines(folder)[index]
+        if pid < 0:
+            raise DeviceError("LDPlayer đang tắt.")
         self.size, self.turn = (height, width), None
         self.at = _window(str(folder / "ldopengl64.dll"), index, pid)
         self.cap = ctypes.WINFUNCTYPE(ctypes.c_void_p)(1, "cap")
@@ -331,6 +334,7 @@ class Device:
         self.views, self.tried = {}, 0   # cách xoay ảnh chụp thẳng đã dò được; dò hụt mấy lần rồi
         self.head = 0   # đầu tệp ảnh thô của máy này dài mấy byte, 0 là chưa biết, None là máy không cắt được ảnh
         self.last, self.moved, self.calm = None, 0, 5   # ảnh chụp thẳng vừa rồi, lần cuối nó đổi, đứng im mấy giây thì phải ngờ
+        self.home, self.alive, self.revived = None, 0, 0   # thư mục LDPlayer đang chơi, lần cuối nó còn trả lời, lần cuối tool mở lại vì nó sập
 
     @staticmethod
     def list(adb=None):
@@ -385,8 +389,20 @@ class Device:
                 with suppress(OSError):
                     same = ld_names(ld_index(self.serial)) if mumu_index(self.serial) is None else ()   # LDPlayer mở lại có khi mang địa chỉ khác
                     self.serial = next((s for s in Device.list(self.adb) if s in same), self.serial)
+                error = self._fell() or error
             raise DeviceError(error or f"giả lập không làm được lệnh {' '.join(args)[:90]}")
+        self.alive = time.time()
         return r.stdout
+
+    def _fell(self):
+        """LDPlayer tự sập thì mở lại nó cùng với game, trả về lời báo. Người dùng tự tắt thì thôi: chỉ lúc sập LDPlayer mới để lại tệp ghi lỗi."""
+        if self.home and time.time() > self.revived + REOPENING and mumu_index(self.serial) is None:
+            with suppress(OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+                index = ld_index(self.serial)
+                if any(f.stat().st_mtime > self.alive - 20 for f in (self.home / "log").glob("*crash*.txt")) and ld_machines(self.home)[index][1] < 0:
+                    ldconsole(self.home, "launchex", "--index", str(index), "--packagename", GAME)
+                    self.revived = time.time()
+        return "LDPlayer tự sập, tool đang mở nó lên lại, chừng 1 phút." if time.time() < self.revived + REOPENING else None
 
     def _grab(self):
         """Ảnh chụp thẳng từ giả lập, None nếu máy này không dùng được cách đó."""
@@ -397,7 +413,8 @@ class Device:
                 if index is not None:
                     self.grabber = MumuGrabber(find_mumu(), index)
                     return self.grabber.shot()
-                grabber, turn = Grabber(find_ld(), self.serial), self._turned()
+                self.home = find_ld() if running("dnplayer.exe") else self.home
+                grabber, turn = Grabber(self.home, self.serial), self._turned()
                 view = self.views.get((grabber.at, turn), "chưa dò")
                 if view == "chưa dò":
                     real = self._screencap()
