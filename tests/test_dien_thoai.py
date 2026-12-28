@@ -1,0 +1,352 @@
+"""Bản điện thoại: ghép màn hình dài về khuôn 900x1600, đổi chỗ bấm, vẽ nét, và máy đọc chữ riêng."""
+import json
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+import chat_gia
+from coc import arrange, climb, fish, learn, phone, rally
+from coc.device import DeviceError
+from coc.long import GROW, Long
+from coc.vision import Reader, picture, plain
+from test_chay_ai import BOARD_22_5, CARDS, REAL, Game
+
+SHAPES = [(1600, 0), (1800, 0), (1950, 88), (2000, 96), (2100, 110)]   # cao, chừa cho tai thỏ
+# Từng loại màn: khúc nào của ảnh 900x1600 bám vào đâu (trên, giữa, dưới, sân đấu) trên máy dài.
+KINDS = {"bảng": [(0, 1150, "giữa"), (1150, 1600, "dưới")], "nút giữa": [(0, 1450, "giữa"), (1450, 1600, "dưới")],
+         "xếp": [(0, 340, "trên"), (340, 920, "sân"), (920, 1600, "dưới")], "đánh": [(0, 130, "trên"), (130, 1000, "sân"), (1000, 1600, "dưới")],
+         "câu": [(0, 200, "trên"), (200, 900, "giữa"), (900, 1600, "dưới")], "thường": [(0, 900, "trên"), (900, 1600, "dưới")],
+         "mép dưới": [(0, 1600, "dưới")]}
+
+
+def spot(kind, x, y, tall, top):
+    """Điểm (x, y) của ảnh 900x1600 nằm ở đâu trên máy dài."""
+    low, zoom = tall - 1600, 1 + (tall - 1600) / GROW
+    to = next(to for y0, y1, to in KINDS[kind] if y0 <= y < y1)
+    if to == "sân":
+        at, down = (920, low) if kind == "xếp" else (130, top)
+        return 450 + zoom * (x - 450), at + down + zoom * (y - at)
+    return x, y + {"trên": top, "giữa": (top + low) // 2, "dưới": low}[to]
+
+
+def stretch(img, kind, tall, top):
+    """Màn hình của máy dài, dựng từ ảnh 900x1600. Phần dôi ra để đen, trừ nền sát mép dưới của khúc trên."""
+    if tall == 1600:
+        return img
+    out, label = np.zeros((tall, 900, 3), np.uint8), img[86:170, 636:860]
+    img = img.copy()
+    img[86:170, 636:860] = cv2.blur(label, (61, 61))
+    for y0, y1, to in KINDS[kind]:
+        (left, a), (right, b) = spot(kind, 0, y0, tall, top), spot(kind, 900, y1 - 1, tall, top)
+        piece = cv2.resize(img[y0:y1], (round(right - left), round(b - a) + 1), interpolation=cv2.INTER_CUBIC)
+        a, cut = round(a), max(0, -round(left))
+        piece = piece[max(0, -a):tall - a, cut:cut + 900]
+        out[max(0, a):max(0, a) + len(piece)] = piece
+    out[86 + top:170 + top, 636:860] = label   # nhãn 18+ bám mép trên ở mọi màn
+    return out
+
+
+class Hands:
+    """Dịch vụ Trợ năng giả: đưa ảnh của máy rộng wide điểm, ghi lại các nét."""
+
+    def __init__(self, img=None, wide=1080, app=climb.GAME):
+        self.img, self.wide, self.app, self.strokes, self.fail, self.busy = img, wide, app, [], False, 0
+
+    def shot(self, live):
+        h, w = self.img.shape[:2]
+        img = cv2.cvtColor(cv2.resize(self.img, (self.wide, round(h * self.wide / w))), cv2.COLOR_BGR2RGBA)
+        pad = np.zeros((len(img), 8, 4), np.uint8)   # Android có khi đệm thêm vào cuối mỗi hàng
+        row = np.hstack([img, pad])
+        return SimpleNamespace(data=row.tobytes(), wide=img.shape[1], tall=len(img), stride=4 * row.shape[1])
+
+    def touch(self, flat):
+        n, i = flat[0], 1
+        for _ in range(n):
+            start, last, points = flat[i:i + 3]
+            at = flat[i + 3:i + 3 + 2 * points]
+            self.strokes.append((start, last, [(x * 900 / self.wide, y * 900 / self.wide) for x, y in zip(at[::2], at[1::2])]))
+            i += 3 + 2 * points
+        assert i == len(flat) and n <= 20
+        return SimpleNamespace(over=lambda: True, rest=lambda ms: not self.fail)
+
+    def front(self): return self.app
+    def open(self, package): self.app = package
+    def close(self, package): self.app = None
+    def notch(self): return 0
+    def say(self, text): pass
+
+    def calling(self):
+        self.busy -= 1
+        return self.busy >= 0
+
+
+@pytest.fixture(scope="module")
+def reader():
+    return Reader()
+
+
+def shown(name, kind, tall, top, **more):
+    hands = Hands(stretch(picture(next(REAL.glob(name + ".*"))), kind, tall, top), **more)
+    return hands, phone.Phone(hands)
+
+
+# ---- ghép màn hình ----
+@pytest.mark.parametrize("tall, top", SHAPES)
+@pytest.mark.parametrize("name, kind, screen", [
+    ("ai-21-80", "xếp", "xếp"), ("viet-xep-auto-bat", "xếp", "xếp"), ("ai-thang", "bảng", "thắng"), ("ai-thua", "bảng", "thua"),
+    ("ai-ban-do", "thường", "bản đồ"), ("ai-man-chinh", "thường", "màn chính"), ("viet-tong-xong", "nút giữa", "tổng xong"),
+    ("viet-tran-auto", "đánh", "đánh"), ("viet-nha", "thường", "nhà"), ("viet-ban-do-vang", "thường", "bản đồ vàng")])
+def test_may_dai_van_nhan_ra_man_hinh(name, kind, screen, tall, top, reader):
+    _, p = shown(name, kind, tall, top)
+    assert climb.Climber(p, reader).where(p.screenshot()) == screen
+    assert p.long.top == top
+
+
+@pytest.mark.parametrize("tall, top", SHAPES)
+@pytest.mark.parametrize("kind, points", [
+    ("xếp", [(268, 460), (632, 825), (446, 642), (827, 1070), (80, 1235), (200, 1388), climb.FIGHT, climb.AUTO]),
+    ("đánh", [climb.HIDE]), ("bảng", [climb.NEXT, climb.RETRY, climb.CLOSE, climb.RESTART]), ("nút giữa", [climb.DONE, climb.CLOSE]),
+    ("câu", [fish.CAST, fish.TIMES, fish.GIFT])])
+def test_bam_dung_cho_tren_may_dai(kind, points, tall, top):
+    name = {"xếp": "ai-21-80", "đánh": "viet-tran-auto", "bảng": "ai-thua", "nút giữa": "viet-tong-xong", "câu": "ca-ranh"}[kind]
+    hands, p = shown(name, kind, tall, top)
+    p.screenshot()
+    for x, y in points:
+        p.tap(x, y)
+        # nút A bám mép dưới dù nằm ngang hàng với bàn
+        want = (x, y + tall - 1600) if (x, y) == climb.AUTO else spot(kind, x, y, tall, top)
+        assert hands.strokes[-1][2][0] == pytest.approx(want, abs=2)
+
+
+@pytest.mark.parametrize("wide, tall", [(1080, 2000), (720, 2000), (1440, 2000), (1080, 1600)])
+def test_doc_du_ban_tren_may_dai(wide, tall, reader):
+    top = 90 if tall > 1600 else 0
+    _, p = shown("ai-22-5", "xếp", tall, top, wide=wide)
+    img, hand = p.screenshot(), arrange.Arranger(p, reader)
+    assert (hand.stage(img), hand.count(img)) == ("22-5", 15)
+    assert arrange.read_board(img, set(BOARD_22_5.values())) == {c: arrange.FAMILY[n] for c, n in BOARD_22_5.items()}
+    everyone = {n for names in arrange.FORMS.values() for n in names}
+    want, got = (arrange.read_cards(i, everyone) for i in (picture(REAL / "ai-22-5.png"), img))
+    assert len(want) > 3 and all(f in got and abs(got[f][0] - x) < 4 and got[f][1] == y for f, (x, y, _) in want.items())
+
+
+@pytest.mark.parametrize("tall, top", SHAPES[1:])
+def test_mau_trum_va_cau_ca_tren_may_dai(tall, top):
+    short = picture(REAL / "trung-tran-auto.png")
+    assert climb.boss_health(short) is None or climb.boss_health(short) > 0
+    _, p = shown("ca-can", "câu", tall, top)
+    img = p.screenshot()
+    assert fish.button(img) == "tím" and fish.bar(img) == pytest.approx(fish.bar(picture(REAL / "ca-can.jpg")), abs=3) if fish.bar(img) else fish.biting(img)
+    again = p.rows(np.zeros_like(img), fish.BAR)
+    assert np.abs(again[950:1560].astype(int) - img[950:1560]).mean() < 6 and not again[:900].any()
+
+
+@pytest.mark.parametrize("down", [0, 60, 130])
+def test_bang_xin_tong_tien_cong_nam_dau_cung_doc_duoc(down, reader):
+    """Chưa đo được bảng này trên máy dài, nên ô giờ nằm lệch chỗ nào cũng phải đọc ra."""
+    img = picture(REAL / "viet-tong-bang-da-xin.jpg")
+    long = np.vstack([np.full((down, 900, 3), 90, np.uint8), img[:850], np.full((400 - down, 900, 3), 200, np.uint8), img[850:]])
+    p = phone.Phone(Hands(long))
+    r = rally.Rally(climb.Climber(p, reader))
+    assert r.left(p.screenshot()) == r.left(img) > 0
+
+
+@pytest.mark.parametrize("tall, top", SHAPES)
+def test_chat_va_bang_danh_sach_tong_tien_cong(tall, top, reader):
+    """Hai khung này bám mép dưới: thẻ và nút phải đọc ra đúng chỗ, bấm vào phải trúng nút trên màn hình thật."""
+    who = [("(9, 21)", "1/12", "Tham Gia", "BeTi"), ("(9, 21)", "1/30", "Tham Gia", "Mochi")]
+    for img, screen, sides, x, ys in ((chat_gia.chat([(744, *who[0]), (1192, *who[1])]), "chat", rally.CARD, 524, [743, 1191]),
+                                      (chat_gia.board(who), "danh sách", rally.ROW, 700, [544, 888])):
+        hands = Hands(stretch(img, "mép dưới", tall, top))
+        p = phone.Phone(hands)
+        seen, r = p.screenshot(), rally.Rally(climb.Climber(p, reader))
+        assert r.place(seen) == screen and rally.bars(seen, sides) == pytest.approx(ys, abs=2)
+        assert screen != "chat" or len(rally.invites(seen, reader.read(seen))) == 2 and rally.shield(seen) == pytest.approx(220, abs=2)
+        for at in [(x, ys[0]), climb.CLOSE]:
+            p.tap(*at)
+            assert hands.strokes[-1][2][0] == pytest.approx((at[0], at[1] + tall - 1600), abs=2)
+
+
+def test_man_la_thi_nhin_tron_man_hinh():
+    """Màn lạ: thu cả màn vào khuôn, bấm chỗ nào trong ảnh thu nhỏ cũng trúng đúng chỗ đó; chỗ quen thì vẫn theo khuôn thường."""
+    hands, p = shown("viet-cua-hang", "bảng", 2000, 96)
+    img = p.screenshot()
+    small = p.whole(img)
+    assert small.shape == img.shape and not small[:, :80].any() and small[:, 100:800].any()
+    p.tap(450 + 0.8 * 100, 800)
+    assert hands.strokes[-1][2][0] == pytest.approx((550, 1000), abs=2)
+    p.tap(*p.long.seat(*climb.CLOSE))
+    assert hands.strokes[-1][2][0] == pytest.approx((450, 1942), abs=2)
+    assert p.long.seat(*climb.CLOSE) != climb.CLOSE
+    p.screenshot()
+    assert p.long.seat(*climb.CLOSE) == climb.CLOSE
+
+
+def test_may_16_9_thi_nhu_gia_lap():
+    img = picture(REAL / "ai-21-80.png")
+    p = phone.Phone(Hands(img, wide=900))
+    assert np.array_equal(p.screenshot(), img) and p.whole(img) is img
+
+
+def test_may_gap_ngang_hon_16_9_thi_lay_khuc_giua():
+    img = picture(REAL / "ai-21-80.png")
+    wide = cv2.copyMakeBorder(img, 0, 0, 200, 200, cv2.BORDER_CONSTANT)
+    hands = Hands(wide, wide=1300)
+    p = phone.Phone(hands)
+    assert np.array_equal(p.screenshot(), img)
+    p.tap(100, 700)
+    assert hands.strokes[-1][2][0] == pytest.approx((300 * 900 / 1300, 700 * 900 / 1300), abs=1)
+
+
+def test_co_vat_thi_giu_nguyen_anh_dai():
+    img = picture(REAL.parent / "anh-mau" / "vi-advance.png")
+    hands = Hands(img)
+    p = phone.Phone(hands, fold=False)
+    seen = p.screenshot()
+    assert seen.shape == (1999, 900, 3) and p.long.top == 96
+    p.tap(300, 1700)
+    assert hands.strokes[-1][2][0] == pytest.approx((300, 1700), abs=1)
+
+
+# ---- tay ----
+class Board(Hands):
+    """Màn xếp đội hình giả trên máy dài: đổi các nét ngược lại thành lệnh cho Game của bài thử chạy ải."""
+
+    def __init__(self, game, tall, top):
+        super().__init__(stretch(picture(REAL / "ai-21-80.png"), "xếp", tall, top))
+        self.game, self.low, self.zoom = game, tall - 1600, 1 + (tall - 1600) / GROW
+
+    def back(self, x, y):
+        if y >= 920 + self.low:
+            return x, y - self.low
+        return (x - 450) / self.zoom + 450, (y - 920 - self.low) / self.zoom + 920
+
+    def touch(self, flat):
+        first = len(self.strokes)
+        done = super().touch(flat)
+        for start, last, points in self.strokes[first:]:
+            (x0, y0), (x1, y1) = (self.nearest(*self.back(*p)) for p in (points[0], points[-1]))
+            self.game.shell([f"input tap {x0} {y0}" if len(points) == 1 else f"input swipe {x0} {y0} {x1} {y1} {last}"])
+        return done
+
+    @staticmethod
+    def nearest(x, y):
+        """Lệch một hai điểm vì làm tròn là chuyện thường."""
+        known = [(c[2], c[3]) for c in CARDS.values()] + [(arrange.COLS[c], f - 30) for f in arrange.FEET for c in range(5)] \
+            + [(e, 1388) for e, _ in arrange.ELEMENTS] + [(130, 1150), (830, 1150)]
+        near = min(known, key=lambda p: abs(p[0] - x) + abs(p[1] - y))
+        assert abs(near[0] - x) + abs(near[1] - y) < 5, (x, y)
+        return near
+
+
+@pytest.mark.parametrize("tall, top", [(1600, 0), (2000, 96), (2100, 110)])
+def test_xep_du_doi_tren_may_dai(tall, top, monkeypatch):
+    monkeypatch.setattr(phone.time, "sleep", lambda s: None)
+    want = {c: f for c, f in zip([(r, c) for r in (0, 1, 4) for c in range(5)], CARDS)}
+    game = Game({(0, 0): list(CARDS)[4], (3, 3): list(CARDS)[40]})
+    p = phone.Phone(Board(game, tall, top))
+    p.screenshot()
+    hand = arrange.Arranger(p, None)
+    hand.last = dict(game.board)
+    hand.arrange(want, CARDS)
+    assert game.board == want
+
+
+def test_cac_net_khong_de_len_nhau(monkeypatch):
+    """Hai nét chồng giờ nhau thì Android hiểu là hai ngón tay. Quá 20 nét thì phải chia ra nhiều lượt."""
+    monkeypatch.setattr(phone.time, "sleep", lambda s: None)
+    hands, p = shown("ai-21-80", "xếp", 2000, 96)
+    p.screenshot()
+    batches, touch = [], hands.touch
+    monkeypatch.setattr(hands, "touch", lambda flat: batches.append(flat[0]) or touch(flat))
+    steps = [f"input tap 268 {y}" for y in (460, 555, 642, 726, 825)] * 5 + ["sleep 0.1", "input swipe 130 1150 830 1150 90", "sleep 0.1"]
+    p.shell(steps + ["input motionevent DOWN 80 1070", "sleep 0.02", "input motionevent MOVE 80 700", "sleep 0.02", "input motionevent UP 632 640"])
+    assert batches == [18, 9] and len(hands.strokes) == 27
+    for part in (hands.strokes[:18], hands.strokes[18:]):
+        assert all(a[0] + a[1] < b[0] for a, b in zip(part, part[1:]))
+    assert len(hands.strokes[-1][2]) == 3 and hands.strokes[-1][1] >= 200
+
+
+def test_khong_bam_khi_dang_o_app_khac():
+    hands, p = shown("ai-21-80", "xếp", 2000, 96)
+    p.screenshot()
+    for hands.app in ("com.zing.zalo", "com.android.systemui"):   # thanh thông báo đang kéo xuống, màn hình đang khóa thì cũng đừng bấm
+        for do in (lambda: p.tap(450, 1000), lambda: p.shell(["input tap 1 1"]), lambda: p.swipe(1, 1, 2, 2)):
+            with pytest.raises(DeviceError, match="app khác"):
+                do()
+        assert not hands.strokes and p.front() == hands.app
+    hands.app = "android"   # bảng hỏi của Android: vẫn trong game
+    p.tap(450, 1000)
+    assert len(hands.strokes) == 1 and p.front() is None
+
+
+def test_co_cuoc_goi_thi_cho(monkeypatch):
+    naps = []
+    monkeypatch.setattr(phone.time, "sleep", naps.append)
+    hands, p = shown("ai-21-80", "xếp", 2000, 96)
+    hands.busy = 3
+    p.screenshot()
+    assert naps == [1, 1, 1]
+    hands.busy = 5
+    with pytest.raises(DeviceError):
+        p.tap(450, 1000)
+    assert not hands.strokes
+
+
+def test_nguoi_dung_cham_vao_man_hinh_thi_bao_loi_de_lam_lai():
+    hands, p = shown("ai-21-80", "xếp", 2000, 96)
+    p.screenshot()
+    hands.fail = True
+    with pytest.raises(DeviceError):
+        p.tap(450, 1000)
+
+
+def test_tranh_nhan_18_tren_may_dai():
+    hands, p = shown("ai-thua", "bảng", 2000, 96)
+    p.screenshot()
+    p.tap(740, 200)   # trên máy dài rơi vào ngay dưới nhãn hay trên nhãn đều phải né
+    x, y = hands.strokes[-1][2][0]
+    assert not (636 < x < 860 and 86 + 96 < y < 170 + 96)
+
+
+# ---- chạy ----
+def test_chay_va_dung(reader, monkeypatch):
+    """run() mở game, làm đúng tool được chọn; stop() bấm lúc nào cũng dừng."""
+    monkeypatch.setattr(phone, "reader", reader)
+    said, hands = [], Hands(stretch(picture(REAL / "viet-tin-ngay.jpg"), "bảng", 2000, 96), app="com.miui.home")
+    hands.say = lambda text: (said.append(text), phone.stop())
+    monkeypatch.setattr(climb.Climber, "step", lambda self, img: self.log(f"{img.shape} {self.tries}"))
+    phone.run(hands, "Chạy ải", json.dumps({"rounds": 0, "link": 2, "tries": 7, "relearn": False, "rally": True}))
+    assert hands.app == climb.GAME and said[0] == "(1600, 900, 3) 7" and said[1] == "Đã dừng."
+    assert phone.now.job.rally and phone.now.job.escape.whole == phone.now.whole
+    said.clear()
+    phone.run(hands, "Tool lạ", "{}")
+    assert said and said[0].startswith("Lỗi")
+    said.clear()
+    hands.app, hands.open = "com.miui.home", lambda package: phone.stop()   # bấm dừng lúc còn đang mở game
+    phone.run(hands, "Tổng tiến công", "{}")
+    assert said == ["Đã dừng."]
+
+
+# ---- đọc chữ ----
+def test_may_doc_cua_dien_thoai_doc_nhu_may_tinh(reader):
+    ort = pytest.importorskip("onnxruntime")
+    from pathlib import Path
+    import rapidocr_onnxruntime
+    from coc.ocr import Ocr
+    home, runs = Path(rapidocr_onnxruntime.__file__).parent / "models", {}
+    for name in ("det", "rec"):
+        runs[name] = ort.InferenceSession(str(home / f"ch_PP-OCRv4_{name}_infer.onnx"), providers=["CPUExecutionProvider"])
+
+    def model(name):
+        return lambda batch: runs[name].run(None, {runs[name].get_inputs()[0].name: batch})[0]
+    mine = Reader(Ocr(model("det"), model("rec"), runs["rec"].get_modelmeta().custom_metadata_map["character"].splitlines()))
+    img = picture(REAL / "ai-21-80.png")
+    old, new = reader.read(img), mine.read(img)
+    same = [w for w in old if any(plain(v.text) == plain(w.text) and abs(v.x - w.x) + abs(v.y - w.y) < 6 for v in new)]
+    assert len(old) > 10 and len(same) >= 0.9 * len(old)
+    assert mine.line(img[1475:1535, 560:850]) == pytest.approx(reader.line(img[1475:1535, 560:850]), abs=0.01) or \
+        mine.line(img[1475:1535, 560:850])[0] == reader.line(img[1475:1535, 560:850])[0]
+    assert mine.read(np.zeros((300, 300, 3), np.uint8)) == []

@@ -32,9 +32,12 @@ class Word:
 
 
 class Reader:
-    def __init__(self):
-        from rapidocr_onnxruntime import RapidOCR
-        self.ocr = RapidOCR(intra_op_num_threads=3, inter_op_num_threads=1)   # dùng hết nhân cũng không nhanh hơn, chỉ nặng máy
+    def __init__(self, ocr=None):
+        """ocr là máy đọc của điện thoại (xem ocr.py), không có thì dùng RapidOCR."""
+        if not ocr:
+            from rapidocr_onnxruntime import RapidOCR
+            ocr = RapidOCR(intra_op_num_threads=3, inter_op_num_threads=1)   # dùng hết nhân cũng không nhanh hơn, chỉ nặng máy
+        self.ocr = ocr
 
     def read(self, img):
         # Máy đọc tự phóng cạnh ngắn lên 736 nên một dải hẹp lại đọc lâu hơn cả màn hình: đệm đen cho đủ cạnh.

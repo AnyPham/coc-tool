@@ -79,13 +79,13 @@ def corner(img):
     return (x + 730, y + 110) if score > 0.9 else None
 
 
-def ways(img, words):
+def ways(img, words, seat=lambda *at: at):
     """Các cách thoát an toàn thấy được ở màn này: {tên: chỗ bấm}, cách nên thử trước đứng trước."""
     texts = [plain(w.text) for w in words]
     priced = any(is_money(w.text.lower().replace("mùa", "")) or re.search(r"\d\d[.,]000", w.text) for w in words)
     grave = any(k in t for t in texts for k in GRAVE)
     leave = [(LEAVE[t], w) for name in LEAVE for t, w in zip(texts, words) if t == name]
-    found = {"gập bảng lọc": find(words, "Đã triển khai") and FOLD,
+    found = {"gập bảng lọc": find(words, "Đã triển khai") and seat(*FOLD),
              "nút X góc trên": spot(img, CORNER, slice(0, 1100), 0.8),
              "nút X dưới": spot(img, CROSS, slice(800, 1600), 0.8),
              "chữ chạm để tiếp tục": find(words, "Chạm điểm bất kì để tiếp tục|Chạm để tiếp tục|Chạm để đóng"),
@@ -93,7 +93,7 @@ def ways(img, words):
              "mũi tên quay ra": spot(img, ARROW, slice(1380, 1600), 0.9),
              # Trang bán hàng cũng có nút "Nhận", bấm vào là lạc sang bảng mua gói: có giá tiền thì chỉ được thoát ra.
              "nút xanh đi tiếp": None if priced else green_button(img, words, [k for k in GO_ON if not grave or k not in AGREE]),
-             **BLANKS}
+             **{name: seat(*at) for name, at in BLANKS.items()}}
     return {name: at if isinstance(at, tuple) else (int(at.x), int(at.y)) for name, at in found.items() if at}
 
 
@@ -164,7 +164,9 @@ class Escape:
     """tool là tool đang chạy: mượn máy, máy đọc chữ, lời báo và cách bấm của nó.
 
     reopen là việc tắt game mở lại, None nếu không được làm (bản Trung mở lại là phải gõ mật khẩu).
+    whole, seat: điện thoại màn dài thì nhìn trọn màn thu nhỏ, chỗ bấm quen cũng phải đổi theo (xem long.py).
     """
+    whole, seat = staticmethod(lambda img: img), staticmethod(lambda *at: at)
 
     def __init__(self, tool, reopen=None, clock=time.time):
         self.tool, self.reopen, self.clock, self.book = tool, reopen, clock, Book()
@@ -223,19 +225,20 @@ class Escape:
             return False
         if now - self.begin > PATIENCE:
             raise Stop(f"màn hình lạ, chưa biết xử lý (ảnh ở {STUCK.name}).")
-        words = words or self.tool.reader.read(img)
+        given, img = img, self.whole(img)
+        words = words if words and img is given else self.tool.reader.read(img)
         page, seen = self.page(words)
         self.look_back(page, words, now)
         if self.alive and now - self.alive < 60:   # đang tải, còn nhích là còn tốt
             self.rest = now + 10
             return False
-        options, login = ways(img, words), asks_login(words)
+        options, login = ways(img, words, self.seat), asks_login(words)
         if login:
             options = {n: at for n, at in options.items() if n.startswith("nút X")}
         elif waiting(options, words) and now - max(self.begin, self.opened) < LOADING:
             self.rest = now + 3
             return False
-        options |= {n: tuple(map(int, re.findall(r"\d+", n))) for n in page["cách"] if n.startswith("bấm ")}
+        options |= {n: self.seat(*map(int, re.findall(r"\d+", n))) for n in page["cách"] if n.startswith("bấm ")}
         if self.reopen and not login and now - max(self.opened, self.alive) > LOADING * 2 ** self.opens:
             options[REOPEN] = None
         left = [n for n in self.book.rank(page, options, self.naps > 1) if (id(page), n) not in self.bad]
@@ -301,7 +304,7 @@ class Escape:
     def moved(self, img, at):
         """Đọc cả màn hình mất vài giây. Trong lúc đó chỗ sắp bấm đã đổi thì không bấm nữa."""
         x, y = at
-        area, now = (slice(max(0, y - 25), y + 25), slice(max(0, x - 70), x + 70)), self.tool.device.screenshot()
+        area, now = (slice(max(0, y - 25), y + 25), slice(max(0, x - 70), x + 70)), self.whole(self.tool.device.screenshot())
         return now.shape != img.shape or cv2.absdiff(now[area], img[area]).mean() > 30
 
     # ---- chữa trục trặc ----

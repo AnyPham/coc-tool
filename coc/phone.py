@@ -1,0 +1,225 @@
+"""Chạy tool ngay trên điện thoại Android. App gọi run() và stop() ở cuối tệp này, mọi thứ khác là chung với bản máy tính.
+
+hands là dịch vụ Trợ năng của app (Hands.kt), nó làm thay cho ADB:
+  shot(live)       : ảnh RGBA: data, wide, tall, stride (một hàng dài mấy byte); live là lấy từ luồng quay màn hình cho nhanh
+  touch(nét)       : vẽ các nét lên màn hình, trả về vật có over() và rest(mili giây)
+  think(tên, số, cỡ): chạy một mô hình đọc chữ
+  front(), open(gói), close(gói), notch(), calling(), letters(), say(chữ)
+"""
+import json
+import re
+import time
+
+import cv2
+import numpy as np
+
+from .ban import GAME
+from .device import DeviceError, beside
+from .long import TALL, WIDE, Long
+from .ocr import Ocr
+from .tools import TOOLS
+from .vision import Reader
+
+TAP, GAP, BEND = 40, 30, 260   # mili giây: một cú bấm, nghỉ giữa hai nét, ít nhất cho một đường gấp khúc
+MOST = 18                      # Android cho mỗi lượt nhiều nhất 20 nét
+EDGE = 6                       # đừng chạm sát mép màn hình hơn thế, kẻo thành cử chỉ của Android
+
+
+class Press:
+    """Cú bấm đang chạy, dùng như lệnh ADB đang chạy bên máy tính."""
+
+    def __init__(self, touch):
+        self.touch = touch
+
+    def poll(self):
+        return 0 if self.touch.over() else None
+
+    def wait(self, seconds):
+        self.touch.rest(int(1000 * seconds))
+
+
+class Phone:
+    bends = True
+
+    def __init__(self, hands, fold=True, live=False):
+        self.hands, self.fold, self.live = hands, fold, live
+        self.long, self.k, self.size = Long(), 1, (TALL, WIDE)   # k: một điểm của ảnh rộng 900 là mấy điểm của màn hình thật
+        self.wide = 0          # máy gập, máy tính bảng ngang hơn 9:16: bỏ mỗi bên chừng này điểm
+        self.stopped, self.job = False, None
+
+    def stop(self):
+        self.stopped = True
+        if self.job:
+            self.job.stop()
+
+    # ---- nhìn ----
+    @property
+    def window(self):
+        return self.long.window
+
+    @window.setter
+    def window(self, value):
+        self.long.window = value
+
+    def raw(self):
+        """Màn hình thật, đủ nét."""
+        while self.hands.calling() and not self.stopped:   # có cuộc gọi thì đứng chờ
+            time.sleep(1)
+        shot = self.hands.shot(self.live)
+        if not shot:
+            raise DeviceError("Không chụp được màn hình.")
+        return np.frombuffer(shot.data, np.uint8).reshape(shot.tall, shot.stride)[:, :4 * shot.wide].reshape(shot.tall, shot.wide, 4)
+
+    def small(self, raw):
+        """Thu ảnh về rộng 900."""
+        h, w = raw.shape[:2]
+        self.size, self.k = (h, w), min(w / WIDE, h / TALL)   # ngang hơn 9:16 thì game vẽ theo bề cao, dư ra hai bên
+        img = cv2.cvtColor(raw, cv2.COLOR_RGBA2BGR)
+        if w != WIDE or h != TALL:
+            img = cv2.resize(img, (round(w / self.k), round(h / self.k)), interpolation=cv2.INTER_AREA if self.k > 1 else cv2.INTER_LINEAR)
+        self.wide = (img.shape[1] - WIDE) // 2
+        return img[:, self.wide:self.wide + WIDE]
+
+    def screenshot(self):
+        raw = self.raw()
+        if raw.shape[0] < raw.shape[1]:   # màn hình đang xoay ngang: không phải game
+            self.long.img = None
+            return cv2.cvtColor(raw, cv2.COLOR_RGBA2BGR)
+        img = self.small(raw)
+        self.long.top = self.long.top or round(self.hands.notch() / self.k)
+        return self.long.look(img, self.fold)
+
+    def whole(self, img):
+        """Trọn màn hình vừa chụp, để gỡ màn lạ."""
+        return img if self.long.img is None or len(self.long.img) <= TALL else self.long.whole()
+
+    def rows(self, img, part):
+        """Ảnh img với khúc dưới vừa chụp lại, để canh kéo cá: từ bảng "Kéo cần đi!" trên thanh kéo tới hết nút X. Chỉ thu nhỏ khúc đó cho nhanh."""
+        raw = self.raw()
+        if raw.shape[:2] != self.size:
+            return self.screenshot()
+        y0, y1 = part.start - 90, 1560
+        a, b = (round((y - TALL) * self.k) + len(raw) for y in (y0, y1))
+        piece = cv2.resize(cv2.cvtColor(raw[a:b], cv2.COLOR_RGBA2BGR), (round(self.size[1] / self.k), y1 - y0), interpolation=cv2.INTER_LINEAR)
+        img = img.copy()
+        img[y0:y1] = piece[:, self.wide:self.wide + WIDE]
+        return img
+
+    # ---- tay ----
+    def real(self, x, y, part=None):
+        """Điểm (x, y) của ảnh vừa nhìn nằm ở đâu trên màn hình thật."""
+        x, y = self.long.view.real(x, y, part)
+        h, w = self.size
+        return min(max((x + self.wide) * self.k, EDGE), w - EDGE), min(max(y * self.k, EDGE), h - EDGE)
+
+    def touch(self, strokes, wait=True):
+        """strokes: [[lúc bắt đầu, dài bao lâu, x, y, x, y...]], mili giây và điểm của màn hình thật."""
+        first = strokes[0][0]
+        flat = [len(strokes)]
+        for start, last, *spots in strokes:
+            flat += [round(start - first), round(last), len(spots) // 2, *(round(v) for v in spots)]
+        done = self.hands.touch(flat)
+        if not wait:
+            return Press(done)
+        if not done.rest(round(strokes[-1][0] - first + strokes[-1][1] + 3000)):
+            raise DeviceError("Android không nhận cú bấm.")   # hay gặp nhất là người dùng đang chạm vào màn hình
+
+    def shell(self, steps):
+        """Làm liền mấy thao tác viết theo lệnh input của Android, chỉ khi game đang mở trước màn hình."""
+        if self.stopped:
+            raise DeviceError("đã dừng.")
+        if self.hands.calling() or self.front() not in (GAME, None):
+            raise DeviceError("đang mở app khác, không phải game.")
+        now, strokes = 0, []
+        for step in steps:
+            what, *rest = step.replace("input ", "").split()
+            spots = [float(v) for v in rest if re.fullmatch(r"-?[\d.]+", v)]
+            if what == "sleep":
+                now += 1000 * spots[0]
+            elif rest[0] == "MOVE":
+                strokes[-1] += self.real(*spots)
+            elif rest[0] == "UP":
+                strokes[-1] += self.real(*spots)
+                strokes[-1][1] = max(BEND, now - strokes[-1][0])
+                now = strokes[-1][0] + strokes[-1][1] + GAP
+            else:   # tap, swipe, motionevent DOWN
+                last = spots[4] if what == "swipe" else TAP
+                strokes.append([now, last, *(v for i in range(0, 4 if what == "swipe" else 2, 2) for v in self.real(*spots[i:i + 2]))])
+                now += last + GAP if what != "motionevent" else 0
+        begin = time.time()
+        for i in range(0, len(strokes), MOST):
+            part = strokes[i:i + MOST]
+            time.sleep(max(0, begin + part[0][0] / 1000 - time.time()))
+            self.touch(part)
+        time.sleep(max(0, begin + now / 1000 - time.time()))
+
+    def press(self, x, y, wait):
+        """Bấm điểm (x, y) của ảnh vừa nhìn, tránh nhãn 18+."""
+        x, y = self.long.view.real(x, y)
+        x, y = beside(x, y - self.long.top)
+        x, y = (x + self.wide) * self.k, (y + self.long.top) * self.k
+        h, w = self.size
+        return self.touch([[0, TAP, min(max(x, EDGE), w - EDGE), min(max(y, EDGE), h - EDGE)]], wait)
+
+    def tap(self, x, y):
+        self.shell([])
+        self.press(x, y, True)
+
+    def hit(self, x, y):
+        """Bấm ngay, khỏi hỏi app nào đang mở, không chờ bấm xong."""
+        return self.press(x, y, False)
+
+    def swipe(self, x1, y1, x2, y2, ms=700):
+        """Kéo hay cuộn trong một khúc của màn hình: hai đầu đổi chỗ như nhau."""
+        self.shell([])
+        part = self.long.view.part(x1, y1)
+        self.touch([[0, ms, *self.real(x1, y1, part), *self.real(x2, y2, part)]])
+
+    # ---- app ----
+    def front(self):
+        """Tên gói của app đang mở trên màn hình, None nếu chưa rõ. Bảng hỏi của Android ("android") hiện đè lên game thì vẫn là đang ở trong game."""
+        name = self.hands.front()
+        return None if name == "android" else name
+
+    def open(self, package):
+        """Mở game. Không biết được nó có còn chạy ngầm không, nên coi như mở lại từ đầu."""
+        self.hands.open(package)
+        return False
+
+    def close(self, package):
+        self.hands.close(package)
+
+
+def model(hands, name):
+    """Hàm chạy một mô hình đọc chữ qua thư viện của Android."""
+    def run(batch):
+        heat = hands.think(name, batch.tobytes(), list(batch.shape))
+        return np.frombuffer(heat.data, np.float32).reshape(list(heat.shape))
+    return run
+
+
+reader, now = None, None   # máy đọc chữ nạp một lần dùng mãi; điện thoại đang được bấm
+
+
+def run(hands, name, values):
+    """Chạy tool tên name tới khi xong. values là các ô cài đặt, viết kiểu JSON. App lo để mỗi lúc chỉ một tool chạy."""
+    global reader, now
+    now = phone = Phone(hands, fold=name != "Tìm cổ vật", live=name == "Câu cá")   # màn cổ vật thì tool tự tìm chữ, khỏi ghép
+    try:
+        if phone.front() != GAME:
+            phone.open(GAME)
+        reader = reader or Reader(Ocr(model(hands, "det"), model(hands, "rec"), hands.letters().splitlines()))
+        phone.job = job = next(t for t in TOOLS if t.name == name).make(phone, reader, hands.say, json.loads(values))
+        if getattr(job, "escape", None):
+            job.escape.whole, job.escape.seat = phone.whole, phone.long.seat
+        if phone.stopped:   # bấm dừng lúc còn đang nạp
+            hands.say("Đã dừng.")
+        else:
+            job.run()
+    except Exception as e:
+        hands.say(f"Lỗi: {e}")
+
+
+def stop():
+    if now:
+        now.stop()

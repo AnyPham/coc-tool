@@ -6,7 +6,6 @@ import re
 import socket
 import subprocess
 import time
-import winreg
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
@@ -53,6 +52,7 @@ BY_HAND = ("tool không tự chỉnh LDPlayer được. Bạn vào Cài Đặt c
 
 def installed(root, name, value):
     """Thư mục mà bộ cài ghi lại trong registry, phòng khi máy khác cài ở chỗ lạ: ô value của các khóa con có tên chứa name."""
+    import winreg   # chỉ Windows mới có, mà điện thoại cũng dùng tệp này
     found = []
     for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         with suppress(OSError), winreg.OpenKey(hive, root) as key:   # máy này không có khóa hoặc ô đó thì thôi

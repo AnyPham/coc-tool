@@ -569,6 +569,7 @@ class Fisher:
             at = self.leave(img, now)
         elif self.label(img, (735, 1535, 880, 1582), "Trại|Camp"):
             at = self.entrance(img)
+            self.device.window = self.looked % 3   # điện thoại màn dài: lần sau nhìn khúc khác, xem long.py
         elif self.label(img, (735, 1535, 880, 1582), "Pinball"):
             at = PINBALL
         elif self.label(img, (200, 1452, 460, 1502), "Triển Khai"):   # màn xếp đội hình
