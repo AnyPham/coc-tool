@@ -22,15 +22,17 @@ shutil.unpack_archive(OUT / "ma.zip", BOX)
 
 # Python: bỏ phần dành cho lập trình viên và thư viện cài riêng của máy đang đóng gói
 drop = {BASE: {"Doc", "Tools", "include", "libs", "Scripts", "NEWS.txt"},
-        BASE / "Lib": {"test", "idlelib", "ensurepip", "turtledemo", "pydoc_data", "lib2to3", "site-packages"}}
-shutil.copytree(BASE, PY, ignore=lambda folder, names: {"__pycache__"} | drop.get(Path(folder), set()))
+        BASE / "Lib": {"test", "idlelib", "ensurepip", "turtledemo", "pydoc_data", "lib2to3", "site-packages"},
+        BASE / "tcl": {"tix8.4.3"}, BASE / "tcl" / "tcl8.6": {"tzdata"}, BASE / "tcl" / "tk8.6": {"demos"}}
+shutil.copytree(BASE, PY, ignore=lambda folder, names: {"__pycache__"} | drop.get(Path(folder), set())
+                | {n for n in names if n.startswith("python-")})   # máy của GitHub để quên bộ cài Python trong đó, 27 MB
 for name in ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"):   # máy mới cài Windows chưa có, đọc chữ cần tới
     if not (PY / name).exists():
         shutil.copy(SYSTEM / name, PY)
 
 subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-compile", "--target", SITE, "-r", HERE / "requirements.txt"], check=True)
 shutil.rmtree(SITE / "bin", ignore_errors=True)
-for f in SITE.glob("cv2/opencv_videoio_ffmpeg*.dll"):   # chỉ để đọc video, nặng 39 MB
+for f in [*SITE.glob("cv2/opencv_videoio_ffmpeg*.dll"), *SITE.glob("PIL/_avif*.pyd")]:   # chỉ để đọc video và ảnh AVIF, nặng 47 MB
     f.unlink()
 for d in [*(SITE / "onnxruntime" / n for n in ("tools", "transformers", "quantization")), *SITE.rglob("tests")]:   # nửa số tệp, tool không dùng
     shutil.rmtree(d, ignore_errors=True)

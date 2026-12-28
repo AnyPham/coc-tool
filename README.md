@@ -36,7 +36,7 @@ Xong thì tắt LDPlayer rồi mở lại.
 
 ### Bước 3. Tải tool
 
-1. [Bấm vào đây để tải](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip). Bạn sẽ có tệp `coc-tool.zip`, nặng khoảng 60 MB.
+1. [Bấm vào đây để tải](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip). Bạn sẽ có tệp `coc-tool.zip`, nặng khoảng 115 MB.
 2. Bấm chuột phải vào tệp đó, chọn **Extract All** (Giải nén tất cả). Máy có 7-Zip hay WinRAR thì chọn **Extract Here**.
 
 Phải giải nén ra, bấm chạy ngay trong tệp nén thì tool không chạy.
