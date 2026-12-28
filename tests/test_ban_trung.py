@@ -18,6 +18,7 @@ from coc.vision import Reader, Word, find, plain
 W = lambda *t: [Word(x, 100, 100 * i) for i, x in enumerate(t)]
 assert climb.GAME == fish.GAME == "com.lilithgame.pgame.android.cn"
 assert {p.name for p in (arrange.MEMORY, climb.LEARNED, app.LOG)} == {"nho-the-trung.json", "da-hoc-trung.json", "nhat-ky-trung.txt"}
+import tempfile, pathlib; box = tempfile.TemporaryDirectory(); app.LOG = pathlib.Path(box.name) / "nhat-ky.txt"   # đừng ghi vào nhật ký thật
 assert find(W("请点击任意位置继续"), "Chạm điểm bất kì để tiếp tục")
 assert find(W("开始"), "Bắt Đầu|Start") and not find(W("开始时间"), "Bắt Đầu|Start")
 assert find(W("Tiến Lên"), "Tiến Lên")
