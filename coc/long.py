@@ -3,7 +3,8 @@
 Game vẽ theo bề ngang, nên thu về ngang 900 thì điện thoại nào cũng như nhau, chỉ khác bề cao. Đo trên ảnh thật cao từ 1950 tới 2033:
   - thứ bám mép trên (số ải, tên sự kiện) tụt xuống một khúc là phần game chừa cho tai thỏ
   - thứ bám mép dưới (nút bấm, thẻ thú) tụt xuống đúng phần dôi ra so với 1600
-  - bảng nổi nằm giữa hai khúc đó, riêng khung chat và bảng danh sách tổng tiến công thì bám trọn mép dưới
+  - bảng nổi nằm giữa hai khúc đó, riêng bảng danh sách tổng tiến công thì bám trọn mép dưới
+  - khung chat thì cột kênh bám mép trên, tin nhắn bám mép dưới
   - sân đấu (bàn 5x5, thú, trùm) thì phóng to ra
 """
 import cv2
@@ -107,10 +108,13 @@ class Long:
             return View(part(0, 130, top), field(130, 1000, 130, top), part(1000, TALL, low))
         if button(img[low:]):      # câu cá
             return View(part(0, 200, top), part(200, 900, mid), part(900, TALL, low))
-        if green(img[mid:], 1290, 1375, 280, 620) > 0.4:   # bảng nổi cao, nút xanh ở giữa
-            return View(part(0, 80, top), part(80, 1480, mid), part(1480, TALL, low))
-        if chatting(img[low:]) or 200 < (board(img[low:]) or 0) < 380:
+        chat = View(part(0, TALL, low), part(0, 1345, top, 0, 143))
+        if chatting(chat.fold(img)):
+            return chat
+        if 200 < (board(img[low:]) or 0) < 380:
             return View(part(0, TALL, low))
+        if green(img[mid:], 1290, 1375, 280, 620) > 0.4 > green(img[mid:], 1290, 1375, 20, 220):   # bảng nổi cao, nút xanh ở giữa; cả hàng đều xanh là bãi cỏ
+            return View(part(0, 80, top), part(80, 1480, mid), part(1480, TALL, low))
         time = pill(img)
         return View(part(0, 100, top), part(100, 1150, (mid, top, low)[self.window]), part(1150, TALL, low),
                     *([] if time is None else [part(690, 840, time - 741)]))

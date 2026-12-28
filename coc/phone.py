@@ -4,7 +4,9 @@ hands là dịch vụ Trợ năng của app (Hands.kt), nó làm thay cho ADB:
   shot(live)       : ảnh RGBA: data, wide, tall, stride (một hàng dài mấy byte); live là lấy từ luồng quay màn hình cho nhanh
   touch(nét)       : vẽ các nét lên màn hình, trả về vật có over() và rest(mili giây)
   think(tên, số, cỡ): chạy một mô hình đọc chữ
-  front(), open(gói), close(gói), notch(), calling(), letters(), say(chữ)
+  calling()        : đang có cuộc gọi
+  elsewhere()      : "app" là người dùng đang mở app khác, "home" là đang ở màn hình chính của máy, "bang" là có bảng gì đó đè lên game
+  front(), open(gói), close(gói), notch(), letters(), say(chữ)
 """
 import json
 import re
@@ -15,6 +17,7 @@ import numpy as np
 
 from .ban import GAME
 from .device import DeviceError, beside
+from .learn import Paused
 from .long import TALL, WIDE, Long
 from .ocr import Ocr
 from .tools import TOOLS
@@ -22,6 +25,7 @@ from .vision import Reader
 
 TAP, GAP, BEND = 40, 30, 260   # mili giây: một cú bấm, nghỉ giữa hai nét, ít nhất cho một đường gấp khúc
 MOST = 18                      # Android cho mỗi lượt nhiều nhất 20 nét
+PATIENCE = {"home": 15, "bang": 60}   # ra màn hình chính của máy hay bị bảng gì đó đè lên game quá chừng này giây thì tool đưa game lên lại
 EDGE = 6                       # đừng chạm sát mép màn hình hơn thế, kẻo thành cử chỉ của Android
 
 
@@ -46,6 +50,7 @@ class Phone:
         self.long, self.k, self.size = Long(), 1, (TALL, WIDE)   # k: một điểm của ảnh rộng 900 là mấy điểm của màn hình thật
         self.wide = 0          # máy gập, máy tính bảng ngang hơn 9:16: bỏ mỗi bên chừng này điểm
         self.stopped, self.job = False, None
+        self.left = None       # ra khỏi game từ lúc nào
 
     def stop(self):
         self.stopped = True
@@ -61,10 +66,31 @@ class Phone:
     def window(self, value):
         self.long.window = value
 
+    def busy(self):
+        """Người dùng đang bận dùng điện thoại: lời báo, None nếu đang ở trong game."""
+        if self.hands.calling():
+            return "Đang có cuộc gọi, tool đứng chờ."
+        place = self.hands.elsewhere()
+        if place not in PATIENCE:
+            self.left = None
+            return "Bạn đang mở app khác, tool đứng chờ." if place else None
+        self.left = self.left or time.time()   # có khi là game văng, hay máy hiện bảng mà không có ai ở đó, nên không chờ mãi
+        if time.time() - self.left < PATIENCE[place]:
+            return "Bạn vừa ra khỏi game, lát nữa tool mở lại. Muốn nghỉ thì bấm nút đỏ."
+
+    def wait(self):
+        begin, told = time.time(), None
+        while not self.stopped and (why := self.busy()):
+            if why != told and time.time() - begin > 3:   # game vừa mở thì app cũ còn ở trước màn hình một chút
+                self.hands.say(why)
+                told = why
+            time.sleep(1)
+        if told and not self.left and not self.stopped:
+            raise Paused
+
     def raw(self):
         """Màn hình thật, đủ nét."""
-        while self.hands.calling() and not self.stopped:   # có cuộc gọi thì đứng chờ
-            time.sleep(1)
+        self.wait()
         shot = self.hands.shot(self.live)
         if not shot:
             raise DeviceError("Không chụp được màn hình.")
@@ -128,8 +154,10 @@ class Phone:
         """Làm liền mấy thao tác viết theo lệnh input của Android, chỉ khi game đang mở trước màn hình."""
         if self.stopped:
             raise DeviceError("đã dừng.")
-        if self.hands.calling() or self.front() not in (GAME, None):
-            raise DeviceError("đang mở app khác, không phải game.")
+        self.wait()
+        if self.front() not in (GAME, None):
+            self.hands.open(GAME)
+            raise DeviceError("game không nằm trước màn hình, tool vừa mở lại.")
         now, strokes = 0, []
         for step in steps:
             what, *rest = step.replace("input ", "").split()
@@ -188,6 +216,7 @@ class Phone:
 
     def close(self, package):
         self.hands.close(package)
+        self.left = 1   # tự mình tắt game thì khỏi chờ
 
 
 def model(hands, name):

@@ -2,6 +2,7 @@
 * -text
 # tệp tải về thì khỏi kèm ảnh thử (80 MB) và đồ dành cho lập trình viên, dùng git clone mới có
 tests export-ignore
+android export-ignore
 .github export-ignore
 .gitignore export-ignore
 .gitattributes export-ignore

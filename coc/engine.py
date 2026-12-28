@@ -50,9 +50,9 @@ def hold_on(e, failed, log, wait):
     if failed > 70:
         raise Stop(str(e))
     if failed == 3:
-        log(f"   Giả lập trả lời lỗi, tool đang thử lại: {str(e)[:200]}")
+        log(f"   Máy trả lời lỗi, tool đang thử lại: {str(e)[:200]}")
     if failed == 10:
-        log("Giả lập không phản hồi, tool chờ nó chạy lại.")
+        log("Máy không phản hồi, tool chờ nó chạy lại.")
     wait(3 if failed < 10 else 10)
 
 

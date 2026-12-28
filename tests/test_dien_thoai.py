@@ -77,6 +77,9 @@ class Hands:
     def notch(self): return 0
     def say(self, text): pass
 
+    def elsewhere(self):
+        return None if self.app in (climb.GAME, "android", None) else {"com.miui.home": "home", "com.google.android.gms": "bang"}.get(self.app, "app")
+
     def calling(self):
         self.busy -= 1
         return self.busy >= 0
@@ -155,11 +158,15 @@ def test_bang_xin_tong_tien_cong_nam_dau_cung_doc_duoc(down, reader):
 
 @pytest.mark.parametrize("tall, top", SHAPES)
 def test_chat_va_bang_danh_sach_tong_tien_cong(tall, top, reader):
-    """Hai khung này bám mép dưới: thẻ và nút phải đọc ra đúng chỗ, bấm vào phải trúng nút trên màn hình thật."""
+    """Hai khung này bám mép dưới, riêng cột kênh của chat bám mép trên: thẻ và nút phải đọc ra đúng chỗ, bấm vào phải trúng nút trên màn hình thật."""
     cards = [(744, "Cồn Cát(9, 21)", "Tham Gia", "BeTi"), (1192, "Cồn Cát(9, 21)", "Tham Gia", "Mochi")]
     rows = [("(9, 21)", "1/12", "Tham Gia", "BeTi"), ("(9, 21)", "1/30", "Tham Gia", "Mochi")]
     for img, screen, sides, x, ys in ((chat_gia.chat(cards), "chat", rally.CARD, 524, [743, 1191]), (chat_gia.board(rows), "danh sách", rally.ROW, 700, [544, 888])):
-        hands = Hands(stretch(img, "mép dưới", tall, top))
+        long = stretch(img, "mép dưới", tall, top).copy()
+        if screen == "chat":
+            long[top:top + 1345, :143] = img[:1345, :143]
+        hands = Hands(long)
+        hands.notch = lambda: 1.2 * top   # ảnh giả không có nhãn 18+ thì tin số đo tai thỏ của Android
         p = phone.Phone(hands)
         seen, r = p.screenshot(), rally.Rally(climb.Climber(p, reader))
         assert r.place(seen) == screen and rally.bars(seen, sides) == pytest.approx(ys, abs=2)
@@ -167,6 +174,28 @@ def test_chat_va_bang_danh_sach_tong_tien_cong(tall, top, reader):
         for at in [(x, ys[0]), climb.CLOSE]:
             p.tap(*at)
             assert hands.strokes[-1][2][0] == pytest.approx((at[0], at[1] + tall - 1600), abs=2)
+        if screen == "chat":
+            p.tap(72, 220)
+            assert hands.strokes[-1][2][0] == pytest.approx((72, 220 + top), abs=2)
+
+
+@pytest.mark.parametrize("name, tool, place, top", [
+    ("xep", "xếp", None, 41), ("thua", "thua", None, 110), ("danh", "đánh", None, 110), ("ban-do", "bản đồ", None, 110),
+    ("chinh", "màn chính", "nhà", 41), ("nha", "nhà", "nhà", 110), ("thang", "thắng", None, 110), ("vang", "bản đồ vàng", "bản đồ vàng", 41), ("chat", None, "chat", 41)])
+def test_anh_that_cua_may_dai(name, tool, place, top, reader):
+    """Ảnh chụp game thật trên màn 1080x2400, thu về ngang 900."""
+    p = phone.Phone(Hands(picture(REAL / f"dai-{name}.jpg")))
+    img = p.screenshot()
+    c = climb.Climber(p, reader)
+    c.rally = rally.Rally(c)
+    assert (c.where(img), place and c.rally.place(img), p.long.top) == (tool, place, top)
+    if name == "chat":   # kênh liên minh đang mở, ba thẻ đều đã hết hạn; tô nút xanh lại thì phải đọc ra đủ
+        assert rally.shield(img) == pytest.approx(387, abs=2) and not rally.invites(img, reader.read(img))
+        for y in (662, 1110, 1558):
+            for x1, x2 in rally.CARD:
+                p.hands.img[y - 28:y + 28, x1 - 10:x2 + 10] = (60, 200, 110)
+        img = p.screenshot()
+        assert [at for _, at, _ in rally.invites(img, reader.read(img))] == ["(21, 11)", "(31, 21)", "(28, 21)"]
 
 
 def test_man_la_thi_nhin_tron_man_hinh():
@@ -269,14 +298,43 @@ def test_cac_net_khong_de_len_nhau(monkeypatch):
     assert len(hands.strokes[-1][2]) == 3 and hands.strokes[-1][1] >= 200
 
 
-def test_khong_bam_khi_dang_o_app_khac():
+def test_nguoi_dung_mo_app_khac_thi_dung_cho(monkeypatch):
+    """Không bấm gì, không lôi người dùng về game. Họ về lại game thì tool nhìn lại từ đầu rồi làm tiếp, không coi là trục trặc."""
     hands, p = shown("ai-21-80", "xếp", 2000, 96)
     p.screenshot()
-    for hands.app in ("com.zing.zalo", "com.android.systemui"):   # thanh thông báo đang kéo xuống, màn hình đang khóa thì cũng đừng bấm
-        for do in (lambda: p.tap(450, 1000), lambda: p.shell(["input tap 1 1"]), lambda: p.swipe(1, 1, 2, 2)):
-            with pytest.raises(DeviceError, match="app khác"):
+    now, said, hands.say = [0], [], lambda text: said.append(text)
+
+    def sleep(seconds):
+        now[0] += seconds
+        if now[0] > 900:
+            hands.app = climb.GAME
+    monkeypatch.setattr(phone, "time", SimpleNamespace(time=lambda: now[0], sleep=sleep))
+    for app in ("com.zing.zalo", "com.android.systemui"):   # thanh thông báo đang kéo xuống, màn hình đang khóa cũng vậy
+        for do in (lambda: p.tap(450, 1000), lambda: p.shell(["input tap 1 1"]), lambda: p.swipe(1, 1, 2, 2), p.screenshot):
+            now[0], hands.app = 0, app
+            said.clear()
+            with pytest.raises(learn.Paused):
                 do()
-        assert not hands.strokes and p.front() == hands.app
+            assert not hands.strokes and said == ["Bạn đang mở app khác, tool đứng chờ."]
+    said.clear()
+    c = climb.Climber(p, None, said.append)
+    c.escape.caught(learn.Paused(), 1, c.cures())
+    assert not said and climb.time.time() - c.seen < 5
+    for app, least in (("com.miui.home", 15), ("com.google.android.gms", 60)):
+        # ra màn hình chính, hay có bảng đè lên game: chờ một lát rồi tự đưa game lên lại, vì có khi là game văng, hay không có ai ở đó mà tắt bảng
+        now[0], hands.app, p.left = 0, app, None
+        said.clear()
+        p.screenshot()
+        assert least <= now[0] < least + 5 and len(said) == 1 and "mở lại" in said[0]
+        opened = []
+        hands.open = opened.append
+        with pytest.raises(DeviceError, match="trước màn hình"):
+            p.tap(450, 1000)
+        assert opened == [climb.GAME] and not hands.strokes
+    p.close(climb.GAME)   # tự tool tắt game thì khỏi chờ
+    now[0], hands.app = 100, "com.miui.home"
+    p.screenshot()
+    assert now[0] == 100 and len(said) == 1
     hands.app = "android"   # bảng hỏi của Android: vẫn trong game
     p.tap(450, 1000)
     assert len(hands.strokes) == 1 and p.front() is None
@@ -288,11 +346,13 @@ def test_co_cuoc_goi_thi_cho(monkeypatch):
     hands, p = shown("ai-21-80", "xếp", 2000, 96)
     hands.busy = 3
     p.screenshot()
-    assert naps == [1, 1, 1]
-    hands.busy = 5
-    with pytest.raises(DeviceError):
+    assert naps == [1, 1, 1]   # chuông reo một chút rồi thôi: chụp tiếp như thường
+    said, hands.say = [], lambda text: said.append(text)
+    monkeypatch.setattr(phone.time, "time", lambda: len(naps))
+    hands.busy = 60
+    with pytest.raises(learn.Paused):
         p.tap(450, 1000)
-    assert not hands.strokes
+    assert not hands.strokes and said == ["Đang có cuộc gọi, tool đứng chờ."]
 
 
 def test_nguoi_dung_cham_vao_man_hinh_thi_bao_loi_de_lam_lai():

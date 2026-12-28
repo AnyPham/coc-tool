@@ -54,6 +54,10 @@ REOPEN = "tắt game mở lại"
 NAPS = [0.5, 3, 10, 60] + [300] * 8   # chữa lần thứ mấy thì nghỉ mấy giây trước, hết danh sách mới dừng
 
 
+class Paused(Exception):
+    """Trên điện thoại: người dùng vừa mở app khác hay nghe điện thoại xong. Nhìn lại từ đầu rồi làm tiếp, không phải trục trặc."""
+
+
 class Trouble(Exception):
     """Trục trặc tool tự chữa được. Khác với Stop là phải dừng thật."""
 
@@ -310,7 +314,9 @@ class Escape:
     # ---- chữa trục trặc ----
     def caught(self, e, failed, cures):
         """Đang chạy thì lỗi e, lần thứ failed liền nhau. Lỗi do máy thì chờ, lỗi khác thì tự chữa."""
-        if shaky(e) and not (failed % 5 == 0 and self.awake(e)):
+        if isinstance(e, Paused):
+            cures["nhìn lại từ đầu"]()
+        elif shaky(e) and not (failed % 5 == 0 and self.awake(e)):
             hold_on(e, failed, self.tool.log, self.tool.wait)
         else:
             self.heal(e, cures)

@@ -183,10 +183,13 @@ class Fisher:
                     raise
                 except Exception as e:   # giả lập khựng, hay lỗi chưa lường tới: tự chữa rồi câu tiếp
                     failed += 1
-                    self.escape.caught(e, failed, {"nhìn lại từ đầu": lambda: None, "tắt game mở lại": self.rescue})
+                    self.escape.caught(e, failed, {"nhìn lại từ đầu": self.again, "tắt game mở lại": self.rescue})
         except Stop as e:
             self.log("Đã dừng." if self.stopped else f"Dừng: {e}")
         self.log(self.summary())
+
+    def again(self):
+        self.seen = self.acted = self.since = time.perf_counter()
 
     def step(self, img):
         now, state = time.perf_counter(), button(img) if img.shape[:2] == SIZE else None

@@ -1,14 +1,37 @@
 # COC Tool
 
-Tool tự chơi game **Chiến Thú Hỗn Chiến (Clash of Critters)** trên máy tính Windows. Bạn mở game, bấm **Bắt đầu**, tool chơi thay bạn: chạy ải, vào tổng tiến công, tìm cổ vật, câu cá.
+Tool tự chơi game **Chiến Thú Hỗn Chiến (Clash of Critters)**. Bạn bấm **Bắt đầu**, tool chơi thay bạn: chạy ải, vào tổng tiến công, tìm cổ vật, câu cá.
 
-### 👉 [Bấm vào đây để tải tool](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip)
+### 💻 [Tải cho máy tính Windows](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip)
 
 Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
 
+### 📱 [Tải cho điện thoại Android](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk)
+
+Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
+
 > ⚠️ Tool bấm thay người chơi nên nhà phát hành **có thể khóa tài khoản**. Bạn nên thử bằng tài khoản phụ trước.
 
-## Cài lần đầu
+## Chơi trên điện thoại
+
+Máy cần Android 11 trở lên và đã cài game. Có đủ 4 tool như trên máy tính.
+
+1. Mở trang này bằng điện thoại, bấm [tải app](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk), tải xong thì bấm vào tệp `coc-tool.apk`.
+2. Máy hỏi có cho cài từ nguồn này không thì gạt cho phép, rồi bấm **Cài đặt**. Google Play Protect cảnh báo thì bấm **Chi tiết khác**, chọn **Vẫn cài đặt**. Nó chặn hẳn, không có nút cài tiếp thì xem [ở dưới](#play-protect-chặn-không-cho-cài).
+3. Mở **COC Tool**, bấm **Bật quyền** rồi làm theo từng dòng trên màn hình. Chỉ làm một lần.
+4. Chọn tool, bấm **Bắt đầu**. App tự mở game và chơi.
+
+Trong game có một nút nhỏ ở góc trên: đỏ là đang chạy, bấm vào để dừng; vàng là đang nghỉ, bấm vào để chạy tiếp.
+
+Tool đang chạy thì màn hình phải sáng và game phải nằm trước màn hình, nên bạn đừng dùng máy làm việc khác. Có cuộc gọi hay bạn chuyển sang app khác thì tool đứng chờ, về lại game là nó làm tiếp. Muốn nghỉ hẳn thì bấm nút đỏ, vì ra màn hình chính một lát là tool tự mở lại game.
+
+### Play Protect chặn không cho cài
+
+App lừa đảo hay lợi dụng quyền Trợ năng, nên ở Việt Nam Google tự chặn mọi app tải ngoài CH Play mà xin quyền này. COC Tool phải có quyền đó mới nhìn được màn hình và bấm thay bạn, nên máy bật Play Protect sẽ chặn luôn.
+
+Muốn cài thì phải tạm tắt quét: mở **CH Play**, bấm ảnh đại diện, chọn **Play Protect**, bấm bánh răng, tắt **Quét ứng dụng bằng Play Protect**. Cài xong **bật lại ngay**, vì trong lúc tắt thì máy không được quét app độc hại. Bạn không muốn tắt thì dùng bản máy tính. Mã nguồn của app nằm hết ở trang này, ai cũng xem được.
+
+## Cài trên máy tính
 
 Chỉ làm một lần. Máy cần Windows 10 hoặc 11, có mạng, RAM từ 8 GB.
 
@@ -53,11 +76,11 @@ Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game
 
 **Tổng tiến công.** Chờ ở màn chính, thấy loa báo là vào xin tham gia. Bản đồ không hiện trận nào thì tool tìm trong chat liên minh.
 
-**Tìm cổ vật.** Tự đi săn cổ vật, được món phá kỷ lục thì rút lui để giữ. Trước khi bấm Bắt đầu, bạn mở sẵn màn **Phiêu Lưu Cổ Vật** và tắt công tắc **Chỉ xem, không bấm**.
+**Tìm cổ vật.** Tự đi săn cổ vật, được món phá kỷ lục thì rút lui để giữ. Trước khi bấm Bắt đầu, bạn mở sẵn màn **Phiêu Lưu Cổ Vật**. Nó đi tới khi hết đuốc, muốn ít hơn thì ghi **Số lượt**.
 
 **Câu cá.** Bấm **Bắt đầu** là tool tự vào Cuộc Thi Câu Cá, thả cần, canh vùng vàng và kéo cá tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ rồi vào. Hệ số nhân bạn đặt trong game sao thì tool câu vậy: x10 thì mỗi lần câu tốn 10 cần và điểm nhân 10. Tool này mới thử bằng ảnh và video, chưa câu thật, nên mấy con đầu bạn ngó giúp.
 
-Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, lần sau gặp lại là qua ngay. Tool không bấm nút nào có giá tiền.
+Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, lần sau gặp lại là qua ngay. Game văng hay LDPlayer tự sập thì tool mở lại rồi chơi tiếp. Tool không bấm nút nào có giá tiền.
 
 ## Gặp trục trặc
 
@@ -117,6 +140,8 @@ Viết bằng Python 3.12: chụp màn hình và bấm qua ADB, đọc chữ b�
 | `coc/learn.py` | tự gỡ kẹt, tự chữa lỗi và ghi nhớ cách làm |
 | `coc/device.py`, `vision.py`, `faces.py` | chụp và bấm giả lập, đọc chữ, nhận mặt thú |
 | `kich-ban/` | luật tìm cổ vật và chữ tiếng Trung |
+| `coc/phone.py`, `long.py`, `ocr.py` | bản điện thoại: chụp và bấm qua dịch vụ Trợ năng, ghép màn hình dài về khuôn 900x1600, đọc chữ |
+| `android/` | app Android bọc ngoài, viết bằng Kotlin, chạy phần Python bằng Chaquopy |
 
 Tool nhớ đội nào thắng, thua ở ải nào trong `doi-hinh/da-hoc*.json`, nhớ chỗ từng thẻ thú trong `doi-hinh/nho-the*.json` (đuôi `-trung` là của bản Trung, hai bản không dùng chung tệp nào nên chạy cùng lúc được). Chép hai tệp này sang máy khác thì khỏi học lại.
 

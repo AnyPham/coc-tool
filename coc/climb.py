@@ -206,7 +206,8 @@ class Climber:
                 } | ({} if TRUNG else {"tắt game mở lại": self.reopen})   # bản Trung mà tắt game thì phải gõ lại mật khẩu
 
     def again(self):
-        self.hand.last, self.missed, self.shown, self.since, self.seen = None, 0, None, time.time(), time.time()
+        self.hand.last, self.missed, self.shown = None, 0, None
+        self.since = self.seen = self.lively = time.time()
         if not self.fight:
             self.stage = self.team = None
 
