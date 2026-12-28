@@ -53,22 +53,57 @@ def installed(root, name, value):
     return found
 
 
+def running(*names):
+    """Đường dẫn các chương trình đang chạy có tên trong names. Nhờ vậy giả lập đang mở thì cài ở đâu cũng tìm ra."""
+    kernel, found = ctypes.WinDLL("kernel32"), []
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    pids, size = (ctypes.c_uint32 * 8192)(), ctypes.c_uint32()
+    kernel.K32EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(size))
+    for pid in pids[:size.value // 4]:
+        process = ctypes.c_void_p(kernel.OpenProcess(0x1000, False, pid))   # chỉ xin quyền xem tên, chương trình chạy bằng quyền cao hơn cũng cho
+        path, length = ctypes.create_unicode_buffer(1024), ctypes.c_uint32(1024)
+        if process and kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(length)) and Path(path.value).name in names:
+            found.append(Path(path.value))
+        if process:
+            kernel.CloseHandle(process)
+    return found
+
+
+def find_ld():
+    """Thư mục LDPlayer: máy đang mở trước, rồi mới tới các bản đã cài. None nếu không có."""
+    ready = [Path(p).parent for drive in "ECD" for p in glob.glob(drive + ":/LDPlayer/*/adb.exe")] + installed(r"Software\XuanZhi", "LDPlayer", "InstallDir")
+    found = [p.parent for p in running("dnplayer.exe")] + sorted(ready, key=lambda p: "LDPlayer9" not in str(p))
+    return next((p for p in found if (p / "adb.exe").exists()), None)
+
+
 def find_mumu():
     """Thư mục cài MuMu, None nếu chưa cài."""
-    found = [Path(p) for drive in "CED" for p in glob.glob(drive + ":/Program Files/Netease/MuMuPlayer*")]
+    found = [up for p in running("MuMuNxDevice.exe", "MuMuNxMain.exe") for up in p.parents]
+    found += [Path(p) for drive in "CED" for p in glob.glob(drive + ":/Program Files/Netease/MuMuPlayer*")]
     for wow in ("", r"\WOW6432Node"):
         found += installed(rf"Software{wow}\Microsoft\Windows\CurrentVersion\Uninstall", "MuMu", "InstallLocation")
     return next((p for p in found if (p / "nx_main" / "adb.exe").exists()), None)
 
 
 def find_adb():
-    found = [p for drive in "ECD" for p in glob.glob(drive + ":/LDPlayer/*/adb.exe")]
-    found += [str(p / "adb.exe") for p in installed(r"Software\XuanZhi", "LDPlayer", "InstallDir") if (p / "adb.exe").exists()]
-    if found:
-        return sorted(found, key=lambda p: "LDPlayer9" not in p)[0]
-    if find_mumu():
-        return str(find_mumu() / "nx_main" / "adb.exe")
-    raise DeviceError("Không tìm thấy adb.exe của LDPlayer hay MuMu.")
+    if folder := find_ld():
+        return str(folder / "adb.exe")
+    if folder := find_mumu():
+        return str(folder / "nx_main" / "adb.exe")
+    raise DeviceError(why_none(False))
+
+
+def why_none(seen):
+    """Không có giả lập nào dùng được thì nói vì sao và phải làm gì. seen: ADB có thấy giả lập nào không."""
+    if seen:
+        return f"Giả lập đang mở chưa có game bản {'Trung' if TRUNG else 'Việt'}. Mở đúng giả lập có game đó rồi bấm Bắt đầu lại."
+    if running("dnplayer.exe") and not TRUNG:
+        return ("LDPlayer đang mở nhưng chưa cho tool điều khiển. Vào Cài Đặt của LDPlayer, chọn Mục khác, dòng Debug ADB chọn Bật kết nối local, "
+                "bấm Lưu, mở lại LDPlayer rồi bấm Bắt đầu lại.")
+    if running("MuMuNxDevice.exe") and TRUNG:
+        return ("MuMu đang mở nhưng chưa cho tool điều khiển. Vào Device Settings, chọn Developer options, dòng ADB debug chọn Enable local connection, "
+                "bấm Restart Device rồi bấm Bắt đầu lại.")
+    return f"Chưa thấy {'MuMu' if TRUNG else 'LDPlayer'} đang mở. Mở lên, vào game rồi bấm Bắt đầu lại."
 
 
 def mumu_index(serial):
@@ -219,7 +254,7 @@ class Device:
                     self.grabber = MumuGrabber(find_mumu(), index)
                     return self.grabber.shot()
                 turn = re.search(rb"ROTATION_(\d+)", self._run("shell", "dumpsys window displays | grep -m1 mCurrentRotation"))
-                self.grabber = Grabber(Path(self.adb).parent, self.serial, int(turn[1]))
+                self.grabber = Grabber(find_ld(), self.serial, int(turn[1]))
             return self.grabber and self.grabber.shot()
         except (OSError, ValueError, TypeError, StopIteration, subprocess.TimeoutExpired):
             return None

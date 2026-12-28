@@ -105,11 +105,12 @@ def test_hai_cua_so_khong_cung_chay_mot_gia_lap(window, monkeypatch):
 def test_hai_gia_lap_cung_mo_thi_chon_may_co_game_ban_nay(window, monkeypatch, fit, chosen):
     monkeypatch.setattr(app.Device, "list", staticmethod(lambda adb=None: list(fit)))
     monkeypatch.setattr(app.Device, "fit", lambda self: fit[self.serial])
+    monkeypatch.setattr("coc.device.running", lambda *names: [])
     window.refresh()
     assert window.device.get() == chosen and set(window.device.cget("values")) == set(fit)   # máy kia vẫn chọn tay được
     if chosen == app.NO_DEVICE:   # chưa mở giả lập nào thì bấm Bắt đầu chỉ nhắc, mở rồi bấm lại là tự thấy
         window.start()
-        assert window.thread is None and "Chưa thấy giả lập nào có game bản Việt" in window.out.get("1.0", "end")
+        assert window.thread is None and ("chưa có game bản Việt" if fit else "Chưa thấy LDPlayer đang mở") in window.out.get("1.0", "end")
         fit["emulator-5554"] = 1
         monkeypatch.setattr(window, "work", lambda *a: None)
         window.start()

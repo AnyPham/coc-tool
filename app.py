@@ -15,7 +15,7 @@ if "--trung" in sys.argv:   # chay-trung.bat, phải đặt trước khi nạp c
     os.environ["COC_BAN"] = "trung"
 
 from coc.ban import CHECKED, MARK, TRUNG
-from coc.device import Device, DeviceError, ld_index, mumu_index
+from coc.device import Device, DeviceError, ld_index, mumu_index, why_none
 from coc.tools import TOOLS
 from coc.vision import Reader
 
@@ -147,20 +147,22 @@ class App(ctk.CTk):
 
     def refresh(self):
         """Chọn sẵn giả lập có game của bản này, vì có khi hai giả lập cùng mở, mỗi máy chơi một bản."""
+        fit, why = {}, None
         try:
             fit = {serial: Device(serial).fit() for serial in Device.list()}
         except (DeviceError, OSError) as e:
-            fit = {}
-            self.say(str(e))
+            why = str(e)
         found = sorted(fit, key=fit.get, reverse=True)
         self.device.configure(values=found)
         self.device.set(found[0] if found and fit[found[0]] else NO_DEVICE)
+        if self.device.get() == NO_DEVICE:
+            self.say(why or why_none(bool(found)))
 
     def start(self):
         if self.device.get() == NO_DEVICE or not Device(self.device.get()).fit():   # giả lập tắt rồi, hay chỗ đó giờ là máy khác
             self.refresh()
         if self.device.get() == NO_DEVICE:
-            return self.say(f"Chưa thấy giả lập nào có game bản {'Trung' if TRUNG else 'Việt'}. Mở giả lập đó, bật ADB rồi bấm Bắt đầu lại.")
+            return
         try:
             values = self.values()
         except ValueError as e:

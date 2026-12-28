@@ -1,6 +1,9 @@
 """Chụp màn hình: chụp thẳng từ LDPlayer, không được thì quay về lệnh screencap."""
 import ctypes
 import gzip
+import subprocess
+import sys
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -121,7 +124,41 @@ def test_gia_lap_cai_cho_la_thi_tim_theo_registry(name, monkeypatch, tmp_path):
     adb.touch()
     monkeypatch.setattr(device.glob, "glob", lambda pattern: [])
     monkeypatch.setattr(device, "installed", lambda root, key, value: [tmp_path] if key == name else [])
+    monkeypatch.setattr(device, "running", lambda *names: [])
     assert device.find_adb() == str(adb)
+
+
+@pytest.mark.parametrize("program, adb", [("dnplayer.exe", "LDPlayer9/adb.exe"), ("nx_device/12.0/shell/MuMuNxDevice.exe", "nx_main/adb.exe")])
+def test_may_quan_net_thi_tim_theo_gia_lap_dang_mo(monkeypatch, tmp_path, program, adb):
+    """28/12: LDPlayer ở quán net nằm trên ổ game, không ghi gì trong registry, tool báo không tìm thấy adb.exe."""
+    folder = tmp_path / "Game Online" / "LDPlayer9" if "dn" in program else tmp_path / "Game Online"
+    adb = tmp_path / "Game Online" / adb
+    adb.parent.mkdir(parents=True)
+    adb.touch()
+    other = tmp_path / "LDPlayer" / "LDPlayer14"   # bản khác cài sẵn mà không mở thì đừng lấy
+    other.mkdir(parents=True)
+    (other / "adb.exe").touch()
+    monkeypatch.setattr(device.glob, "glob", lambda pattern: [])
+    monkeypatch.setattr(device, "installed", lambda root, key, value: [other] if key == "LDPlayer" and "dn" in program else [])
+    monkeypatch.setattr(device, "running", lambda *names: [folder / program] if Path(program).name in names else [])
+    assert device.find_adb() == str(adb)
+
+
+def test_thay_chuong_trinh_dang_chay():
+    here = subprocess.run([sys.executable, "-c", "import sys; from coc.device import running; from pathlib import Path; "
+                           "print(any(p.name.startswith('python') for p in running(*{Path(sys.executable).name, Path(sys._base_executable).name})))"],
+                          cwd=Path(device.__file__).parent.parent, capture_output=True, text=True)
+    assert here.stdout.strip() == "True", here.stderr
+    assert device.running("khong-co-chuong-trinh-nay.exe") == []
+
+
+@pytest.mark.parametrize("trung, seen, opened, want", [
+    (False, False, "dnplayer.exe", "Debug ADB"), (True, False, "MuMuNxDevice.exe", "ADB debug"), (False, False, "", "Chưa thấy LDPlayer đang mở"),
+    (True, False, "dnplayer.exe", "Chưa thấy MuMu đang mở"), (False, True, "dnplayer.exe", "chưa có game bản Việt")])
+def test_noi_ro_vi_sao_khong_thay_gia_lap(monkeypatch, trung, seen, opened, want):
+    monkeypatch.setattr(device, "TRUNG", trung)
+    monkeypatch.setattr(device, "running", lambda *names: [Path(opened)] if opened in names else [])
+    assert want in device.why_none(seen)
 
 
 @pytest.mark.parametrize("trung, at, to", [(False, (849, 150), (878, 150)), (False, (450, 1505), (450, 1505)), (False, (700, 100), (700, 76)),
