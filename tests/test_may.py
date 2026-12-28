@@ -72,7 +72,10 @@ def test_mumu_chup_dung_chieu_va_noi_lai_khi_mumu_tat(monkeypatch):
     ({("127.0.0.1", 16384)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {}, ["127.0.0.1:16384"]),   # chỉ mở MuMu mà ADB báo hai máy
     ({("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
     ({("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M", "emulator-5554": "L"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
-    (set(), {"emulator-5554": "L", "emulator-5556": "K"}, {}, ["emulator-5554", "emulator-5556"])])       # không mở MuMu thì như cũ
+    (set(), {"emulator-5554": "L"}, {}, ["emulator-5554"]),                                                # không mở MuMu thì như cũ
+    (set(), {"emulator-5554": "L", "emulator-5556": "K"}, {}, ["emulator-5554", "emulator-5556"]),
+    (set(), {"emulator-5554": "", "emulator-5556": ""}, {}, ["emulator-5554", "emulator-5556"]),           # hỏi không ra thì để riêng
+    (set(), {"127.0.0.2:5555": "L", "emulator-5554": "L"}, {}, ["127.0.0.2:5555"])])                       # vừa tắt MuMu, địa chỉ gọi lúc nãy còn đó
 def test_mo_ca_mumu_va_ldplayer_thi_khong_lan_may(monkeypatch, open_ports, shown, machines, want):
     """28/12: MuMu nghe luôn ở cổng 5555 của LDPlayer, nên emulator-5554 lúc là máy này, lúc là máy kia."""
     now, asked = dict(shown), []
@@ -87,7 +90,8 @@ def test_mo_ca_mumu_va_ldplayer_thi_khong_lan_may(monkeypatch, open_ports, shown
     monkeypatch.setattr(device, "find_mumu", lambda: "C:/MuMu")
     monkeypatch.setattr(device, "_open", lambda port, host="127.0.0.1": (host, port) in open_ports)
     assert sorted(device.Device.list("adb")) == want
-    assert open_ports or asked == [["devices"]]
+    assert open_ports or not any(a[0] == "connect" for a in asked)
+    assert len(shown) + len(open_ports) > 1 or asked == [["devices"]]
 
 
 @pytest.mark.parametrize("front, packages, fit", [

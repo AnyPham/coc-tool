@@ -14,7 +14,7 @@ import customtkinter as ctk
 if "--trung" in sys.argv:   # chay-trung.bat, phải đặt trước khi nạp coc
     os.environ["COC_BAN"] = "trung"
 
-from coc.ban import MARK, TRUNG
+from coc.ban import CHECKED, MARK, TRUNG
 from coc.device import Device, DeviceError, ld_index, mumu_index
 from coc.tools import TOOLS
 from coc.vision import Reader
@@ -84,7 +84,7 @@ class App(ctk.CTk):
         self.out = ctk.CTkTextbox(self.main, fg_color=CARD, border_color=LINE, border_width=1, wrap="word", state="disabled")
         self.out.pack(fill="both", expand=True, padx=14, pady=6)
 
-        self.choose(TOOLS[0])
+        self.choose(next(t for t in TOOLS if not TRUNG or t.name in CHECKED))   # bản Trung có tool còn khóa, đừng mở sẵn tool đó
         self.refresh()
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(150, self.poll)

@@ -32,11 +32,14 @@ subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-c
 shutil.rmtree(SITE / "bin", ignore_errors=True)
 for f in SITE.glob("cv2/opencv_videoio_ffmpeg*.dll"):   # chỉ để đọc video, nặng 39 MB
     f.unlink()
+for d in [*(SITE / "onnxruntime" / n for n in ("tools", "transformers", "quantization")), *SITE.rglob("tests")]:   # nửa số tệp, tool không dùng
+    shutil.rmtree(d, ignore_errors=True)
 
 # Chạy bằng đúng Python vừa gom, giấu mọi thứ khác của máy đi: dịch sẵn cho lần mở đầu khỏi chậm, rồi thử nạp hết và đọc một dòng chữ
 env = {"SystemRoot": os.environ["SystemRoot"], "PATH": str(SYSTEM), "PYTHONIOENCODING": "utf-8"} | {k: os.environ[k] for k in ("TEMP", "LOCALAPPDATA", "APPDATA", "USERPROFILE") if k in os.environ}
 run = [PY / "python.exe", "-E", "-s"]
-subprocess.run([*run, "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", PY / "Lib", BOX / "coc"], cwd=BOX, env=env, check=True)
+for mode, folder in (("unchecked-hash", PY / "Lib"), ("checked-hash", BOX / "coc")):   # mã của tool thì vẫn sửa được, sửa là nhận ngay
+    subprocess.run([*run, "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", mode, folder], cwd=BOX, env=env, check=True)
 code = """
 import app, cv2, numpy, tkinter
 from coc.vision import Reader
@@ -48,6 +51,7 @@ assert "2026" in text, text
 print("Chay duoc, doc ra:", text)
 """
 subprocess.run([*run, "-c", code], cwd=BOX, env=env, check=True)
+assert (PY / "pythonw.exe").exists()   # chay.bat mở tool bằng tệp này
 
 shutil.make_archive(str(OUT / "coc-tool"), "zip", OUT, "coc-tool")
 print(f"{(OUT / 'coc-tool.zip').stat().st_size / 1e6:.0f} MB")

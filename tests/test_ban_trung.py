@@ -76,7 +76,42 @@ D = app.Device
 D._run = lambda self, *a: f"package:{ban.OTHER}\npackage:{ban.GAME}\n".encode()
 fit = lambda front: (setattr(D, "front", lambda self: front), [D(s, "adb").fit() for s in ("127.0.0.1:16384", "emulator-5554")])[1]
 assert ban.OTHER == "com.farlightgames.pgame.gp.vn" and [fit(f) for f in ("com.android.launcher3", ban.GAME, ban.OTHER)] == [[1, 0], [2, 2], [0, 0]]
-w = app.App.__new__(app.App)
+
+# tự học: màn chữ Trung chưa gặp bao giờ thì tự thoát được, nhớ vào sổ riêng, lần sau làm ngay; không bấm nút mua, nút thoát game
+import tempfile
+from pathlib import Path
+from coc import learn
+assert learn.BOOK.name == "kinh-nghiem-trung.json" and learn.STUCK.name == "man-la-trung.png" and learn.ERRORS.name == "loi-trung.txt"
+assert Climber(May(), reader, print).escape.reopen is None   # tắt game mở lại là phải gõ mật khẩu
+learn.BOOK, learn.STUCK = (Path(tempfile.mkdtemp()) / f for f in ("so.json", "man.png"))
+class Man:
+    def __init__(self, img, way_out):
+        self.img, self.way_out, self.t, self.taps, self.lines = img, way_out, 1000.0, [], []
+        self.device, self.reader, self.log = self, reader, self.lines.append
+        self.escape = learn.Escape(self, None, lambda: self.t)
+    def screenshot(self): return self.img
+    def go(self, at): self.taps.append(at); self.t += 1.2
+    def play(self):
+        begin = self.t
+        while not any(abs(x - self.way_out[0]) < 60 and abs(y - self.way_out[1]) < 40 for x, y in self.taps) and self.t - begin < 300:
+            self.escape.turn(self.img, begin); self.t = max(self.t + 0.7, self.escape.rest)
+        self.escape.home()
+        return self.t - begin
+for rows, button, out in (([(300, "活动公告"), (700, "新的赛季已经开始"), (1400, "关闭")], None, (450, 1400)),
+                          ([(300, "温馨提示"), (800, "是否退出游戏"), (1400, "取消")], "确定", (450, 1400)),
+                          ([(300, "超值礼包"), (800, "限时特惠 ¥6"), (1400, "返回")], "购买", (450, 1400)),
+                          ([(300, "恭喜获得"), (800, "通关奖励")], "领取", (450, 1200))):
+    first = Man(draw(*rows, button=button), out); slow = first.play()
+    again = Man(draw(*rows, button=button), out); quick = again.play()   # mở lại tool thì sổ vẫn còn
+    assert first.taps == again.taps == [first.taps[0]] and quick < 6 < slow < 15, (rows, first.taps, again.taps, slow, quick)
+    assert "Lần sau gặp là tool làm ngay" in first.lines[-1] and again.lines[0].startswith("Gặp lại màn"), (first.lines, again.lines)
+assert len(learn.Book().pages) == 4
+
+# mở lên là đứng sẵn ở tool chạy được
+D.list = staticmethod(lambda adb=None: [])
+w = app.App(); w.update()
+assert w.tool.name == "Chạy ải" and w.title() == "COC Tool - bản Trung"
+w.destroy()
 print("XONG")
 '''
 

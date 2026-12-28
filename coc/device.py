@@ -185,11 +185,15 @@ class Device:
                 if sure <= set(found):
                     break
                 time.sleep(0.4)
-            boots = {}   # mã của lần khởi động: hai địa chỉ cùng mã là một máy, giữ địa chỉ chắc chắn
-            for serial in sorted(found, key=lambda s: s.startswith("emulator-")):
-                boots.setdefault(call("-s", serial, "shell", "cat /proc/sys/kernel/random/boot_id"), serial)
-            found = [*boots.values()]
-        return found
+        if len(found) < 2:
+            return found
+        boots = {}   # mã của lần khởi động: hai địa chỉ cùng mã là một máy, giữ địa chỉ chắc chắn
+        for serial in sorted(found, key=lambda s: s.startswith("emulator-")):
+            boot = ""
+            with suppress(subprocess.TimeoutExpired):   # máy đang đơ thì cứ coi là máy riêng
+                boot = call("-s", serial, "shell", "cat /proc/sys/kernel/random/boot_id")
+            boots.setdefault(boot or serial, serial)
+        return [*boots.values()]
 
     def _run(self, *args):
         try:

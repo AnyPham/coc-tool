@@ -2,7 +2,9 @@
 
 Tool tự chơi game **Chiến Thú Hỗn Chiến (Clash of Critters)** trên máy tính Windows. Bạn mở game, bấm **Bắt đầu**, tool chơi thay bạn: chạy ải, vào tổng tiến công, tìm cổ vật, câu cá.
 
-### 👉 [Bấm vào đây để tải tool](https://github.com/AnyPham/coc-tool/archive/refs/heads/main.zip)
+### 👉 [Bấm vào đây để tải tool](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip)
+
+Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
 
 > ⚠️ Tool bấm thay người chơi nên nhà phát hành **có thể khóa tài khoản**. Bạn nên thử bằng tài khoản phụ trước.
 
@@ -34,17 +36,14 @@ Xong thì tắt LDPlayer rồi mở lại.
 
 ### Bước 3. Tải tool
 
-1. [Bấm vào đây để tải](https://github.com/AnyPham/coc-tool/archive/refs/heads/main.zip). Bạn sẽ có tệp `coc-tool-main.zip`.
+1. [Bấm vào đây để tải](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip). Bạn sẽ có tệp `coc-tool.zip`, nặng khoảng 60 MB.
 2. Bấm chuột phải vào tệp đó, chọn **Extract All** (Giải nén tất cả). Máy có 7-Zip hay WinRAR thì chọn **Extract Here**.
 
 Phải giải nén ra, bấm chạy ngay trong tệp nén thì tool không chạy.
 
 ### Bước 4. Mở tool
 
-Vào thư mục vừa giải nén, bấm đúp **`chay.bat`**.
-
-- Lần đầu tool tự cài những thứ nó cần, mất vài phút. Cửa sổ đen bảo bấm phím thì bấm một phím bất kỳ để nó cài tiếp.
-- Windows hỏi có muốn chạy tệp này không thì bấm **Run**.
+Vào thư mục vừa giải nén, bấm đúp **`chay.bat`**. Windows hỏi có muốn chạy tệp này không thì bấm **Run** (hoặc **More info** rồi **Run anyway**).
 
 ## Mỗi lần chơi
 
@@ -79,8 +78,7 @@ Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, l�
 | Ô trên cùng ghi **Chưa thấy giả lập** | Mở LDPlayer có cài game, xem lại phần **Debug ADB** ở bước 2, rồi bấm **Làm mới** |
 | Tool đòi màn hình dọc **900x1600** | Xem lại phần **Hiển thị** ở bước 2 |
 | Tool báo tài khoản vừa mở ở **máy khác** | Game chỉ cho chơi ở một nơi. Thoát game ở máy kia rồi bấm **Bắt đầu** |
-| Cửa sổ đen báo **Khong tu cai duoc Python** | [Bấm vào đây để tải Python 3.12](https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe). Mở lên, bỏ tích ô **Use admin privileges when installing py.exe**, bấm **Install Now**, xong thì mở lại tool |
-| Lần đầu cài bị lỗi | Kiểm tra mạng, rồi bấm đúp `chay.bat` lần nữa |
+| Mở `chay.bat` mà cửa sổ đen đòi cài Python | Bạn tải nhầm bản mã nguồn. Tải lại bằng link ở đầu trang |
 | Máy chậm | Tắt bớt phần mềm khác. Máy 8 GB RAM chỉ nên mở một giả lập |
 | Tool dừng mà không rõ vì sao | Mở tệp `nhat-ky.txt`, xem mấy dòng cuối |
 
@@ -120,6 +118,8 @@ Viết bằng Python 3.12: chụp màn hình và bấm qua ADB, đọc chữ b�
 Tool nhớ đội nào thắng, thua ở ải nào trong `doi-hinh/da-hoc*.json`, nhớ chỗ từng thẻ thú trong `doi-hinh/nho-the*.json` (đuôi `-trung` là của bản Trung, hai bản không dùng chung tệp nào nên chạy cùng lúc được). Chép hai tệp này sang máy khác thì khỏi học lại.
 
 Cách gỡ từng màn lạ, từng lỗi nằm trong `doi-hinh/kinh-nghiem*.json`. Tệp này có chữ đọc từ màn hình nên không đưa lên đây, đổi máy thì chép tay. Sửa tay cũng được, xem đầu tệp `coc/learn.py`.
+
+Tệp tải về do GitHub tự gom: mã nguồn, Python và thư viện, xem `.github/dong-goi.py`. Muốn sửa mã thì dùng `git clone`, lần đầu bấm `chay.bat` nó tự cài Python và thư viện vào `.venv`.
 
 Bài thử nằm trong `tests/`, chỉ có khi tải bằng `git clone`:
 
