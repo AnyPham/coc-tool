@@ -27,7 +27,7 @@ def anh():
     """Các màn thật của bản Việt. Loa và bảng chưa xin thì ghép từ ảnh thật của bản Trung, hai bản dùng chung hình."""
     real = lambda name: cv2.imread(str(next((HERE / "tests" / "anh-that").glob(name + ".*"))))
     out = {n: real("viet-" + n) for n in ("nha", "nha-danh", "nha-thua", "nha-trum", "xep-auto-tat", "xep-auto-bat", "tran-auto",
-                                          "ban-do-vang", "bao-cao", "tin-ngay")}
+                                          "ban-do-vang", "bao-cao", "tin-ngay", "chat-het-han")}
     out |= {"bảng": real("trung-tong-bang"), "bảng đã xin": real("viet-tong-bang-da-xin"), "loa": out["nha"].copy(),
             "thẻ": real("viet-tong-moi"), "thẻ đã xin": real("viet-tong-the-da-xin"),
             "tổng xong": real("viet-tong-xong"), "thẻ sát giờ": real("viet-tong-the-sat-gio"),
@@ -173,8 +173,8 @@ def test_viet_nut_tu_dong(stage, at, rally, taps, anh, reader):
 
 # ---- tìm trong chat liên minh ----
 WAIT = "Đang Chờ"
-A, B = ("Ảo Ảnh(9, 21)", "1/12", "Tham Gia", "BeTi"), ("Mỏ Vàng Lớn(15, 14)", "3/30", "Tham Gia", "Mochi")
-A0, B0 = ((*c[:2], WAIT, c[3]) for c in (A, B))   # đã xin vào
+A, B = ("Ảo Ảnh(9, 21)", "Tham Gia", "BeTi"), ("Mỏ Vàng Lớn(15, 14)", "Tham Gia", "Mochi")
+A0, B0 = ((c[0], WAIT, c[2]) for c in (A, B))   # đã xin vào
 
 
 @pytest.fixture(scope="module")
@@ -203,11 +203,22 @@ SIGN = {("bảng 0", 700, 888): "bảng 1", ("bảng 1", 700, 1232): "bảng 2"}
 def test_viet_nhin_ra_chat_va_bang_danh_sach(anh, chat, reader):
     r = Rally(climb.Climber(None, reader, print))
     assert {n: r.place(i) for n, i in chat.items()} == {n: "chat" if "chat" in n else "danh sách" for n in chat}
-    assert not any(rally.chatting(i) or r.listed(i) for i in anh.values())
+    assert [n for n, i in anh.items() if rally.chatting(i) or r.listed(i)] == ["chat-het-han"]
     assert [[c[1] for c in rally.invites(chat[n], reader.read(chat[n]))] for n in ("chat", "chat hai thẻ", "chat đã xin", "chat trống", "chat mời nhóm", "chat thế giới")] == [
         ["(9, 21)"], ["(9, 21)", "(15, 14)"], [], [], [], []]
     assert [len(rally.bars(chat[f"bảng {i}"], rally.ROW)) for i in range(3)] == [2, 1, 0]
     assert rally.shield(chat["chat"]) == 220 and rally.shield(chat["chat kênh khuất"]) is None
+
+
+def test_viet_chat_that(anh, reader):
+    """Ảnh chat thật của bản Việt lúc hai trận đều "Đã hết hạn" (tên đã che). Tô hai nút thành xanh lá thì phải nhận ra cả thẻ bị ô "Tin nhắn chưa đọc" che mất tên."""
+    img = anh["chat-het-han"].copy()
+    assert Rally(climb.Climber(None, reader, print)).place(img) == "chat" and rally.shield(img) == 387
+    assert not rally.invites(img, reader.read(img))
+    for y in (712, 1160):
+        img[y - 32:y + 32, 292:752] = chat_gia.GREEN
+    img = chat_gia.write(img, [("Tham Gia", 522, y, 30, (255, 255, 255), True) for y in (712, 1160)])
+    assert [c[:2] for c in rally.invites(img, reader.read(img))] == [(712, "(31, 21)"), (1160, "(28, 21)")]
 
 
 def test_viet_ban_do_khong_thay_thi_vao_chat_xin(anh, chat, reader, clock):

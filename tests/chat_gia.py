@@ -42,7 +42,7 @@ def bottom(img):
 def chat(cards=(), tab=1, tabs=TABS, top=64, invites=()):
     """Khung chat đang mở kênh thứ tab; kênh số 1 là liên minh, có hình cái khiên. top là hàng của hình kênh đầu tiên.
 
-    cards: [(y của nút, ô đất, số người, chữ trên nút, người mở)], chữ khác "Tham Gia" thì nút xám. invites: thư mời vào nhóm, [(y của nút)].
+    cards: [(y của nút, ô đất, chữ trên nút, người mở)], chữ khác "Tham Gia" thì nút xám. invites: thư mời vào nhóm, [(y của nút)].
     """
     img = np.full((1600, 900, 3), (244, 241, 244), np.uint8)
     img[:, :143] = (46, 20, 14)
@@ -61,14 +61,14 @@ def chat(cards=(), tab=1, tabs=TABS, top=64, invites=()):
             cv2.circle(img, (72, y), 52, (200 - 40 * i, 90 + 30 * i, 60 + 35 * i), -1)
         texts.append((name[:10], 72, y + 61, 22, (255, 255, 255), True))
     img[:, 139:143] = (20, 15, 15)
-    for y, at, count, text, who in cards:
+    for y, at, text, who in cards:
         box(img, 290, y - 208, 756, y + 35, (250, 250, 250))
         img[y - 203:y - 40, 294:447] = RED
         box(img, 332, y - 162, 410, y - 84, (60, 120, 205), 6)
         img[y - 40:y - 34, 290:756] = (20, 15, 15)
         img[y - 33:y + 31, 295:751] = GREEN if text == "Tham Gia" else GREY
-        texts += [("Mình mở Tổng Tấn Công!", 585, y - 179, 19, (125, 80, 90), False), (at, 560, y - 132, 24, (20, 20, 20), False),
-                  (count, 520, y - 98, 24, (20, 20, 20), False), (text, 522, y, 30, (255, 255, 255), True), (who, 465, y - 241, 28, (20, 20, 20), False)]
+        texts += [("Tôi đã bắt đầu Tổng Tấn", 568, y - 193, 19, (125, 80, 90), False), ("Công!", 482, y - 167, 19, (125, 80, 90), False),
+                  (at, 557, y - 135, 24, (20, 20, 20), False), (text, 522, y, 30, (255, 255, 255), True), (who, 419, y - 242, 28, (20, 20, 20), False)]
     for y in invites:
         box(img, 290, y - 208, 756, y + 35, (250, 250, 250))
         img[y - 33:y + 31, 295:751] = GREEN

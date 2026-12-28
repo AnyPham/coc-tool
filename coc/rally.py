@@ -107,10 +107,11 @@ def invites(img, words):
     """Các thẻ tổng tiến công còn nút xanh trong chat: [(y của nút, toạ độ ô đất, người mở)]. Thư mời vào nhóm cũng có nút xanh nên phải đọc chữ trên thẻ."""
     out = []
     for y in bars(img, CARD):
-        text = " ".join(w.text for w in words if 440 < w.x < 780 and y - 200 < w.y < y - 35)
+        text = " ".join(w.text for w in words if 440 < w.x < 780 and y - 218 < w.y < y - 35)
         at = re.search(r"(\d+)\s*[,，.]\s*(\d+)\s*[)）]", text)
-        if any(k in plain(text) for k in NAMES) or at and re.search(r"\d\s*/\s*\d", text):
-            who = "".join(plain(w.text) for w in words if 290 < w.x < 780 and y - 275 < w.y < y - 205)
+        join = any("thamgia" in plain(w.text) for w in words if 335 < w.x < 730 and abs(w.y - y) < 35)
+        if any(k in plain(text) for k in NAMES) or at and (join or re.search(r"\d\s*/\s*\d", text)):   # dòng tên có khi bị ô "Tin nhắn chưa đọc" che
+            who = "".join(plain(w.text) for w in words if 290 < w.x < 780 and y - 275 < w.y < y - 218)
             out.append((y, at and f"({at[1]}, {at[2]})", who))
     return out
 

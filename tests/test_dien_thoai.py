@@ -156,9 +156,9 @@ def test_bang_xin_tong_tien_cong_nam_dau_cung_doc_duoc(down, reader):
 @pytest.mark.parametrize("tall, top", SHAPES)
 def test_chat_va_bang_danh_sach_tong_tien_cong(tall, top, reader):
     """Hai khung này bám mép dưới: thẻ và nút phải đọc ra đúng chỗ, bấm vào phải trúng nút trên màn hình thật."""
-    who = [("(9, 21)", "1/12", "Tham Gia", "BeTi"), ("(9, 21)", "1/30", "Tham Gia", "Mochi")]
-    for img, screen, sides, x, ys in ((chat_gia.chat([(744, *who[0]), (1192, *who[1])]), "chat", rally.CARD, 524, [743, 1191]),
-                                      (chat_gia.board(who), "danh sách", rally.ROW, 700, [544, 888])):
+    cards = [(744, "Cồn Cát(9, 21)", "Tham Gia", "BeTi"), (1192, "Cồn Cát(9, 21)", "Tham Gia", "Mochi")]
+    rows = [("(9, 21)", "1/12", "Tham Gia", "BeTi"), ("(9, 21)", "1/30", "Tham Gia", "Mochi")]
+    for img, screen, sides, x, ys in ((chat_gia.chat(cards), "chat", rally.CARD, 524, [743, 1191]), (chat_gia.board(rows), "danh sách", rally.ROW, 700, [544, 888])):
         hands = Hands(stretch(img, "mép dưới", tall, top))
         p = phone.Phone(hands)
         seen, r = p.screenshot(), rally.Rally(climb.Climber(p, reader))
