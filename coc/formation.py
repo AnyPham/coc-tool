@@ -2,20 +2,27 @@
 import html
 import json
 import re
+import subprocess
 import time
 import urllib.request
 from pathlib import Path
 
 from .ban import MARK
+from .device import NO_WINDOW
 
 SITE = "https://critterformations.com"
 HERE = Path(__file__).parent.parent / "doi-hinh"
 
 
-def _get(path):
-    req = urllib.request.Request(SITE + path, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return r.read()
+def _get(url):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as r:
+            return r.read()
+    except OSError:   # Windows mới cài chưa có đủ chứng chỉ cho Python: nhờ curl có sẵn của Windows, nó tự lấy chứng chỉ còn thiếu
+        out = subprocess.run(["curl", "-sfL", "-m", "20", "-A", "Mozilla/5.0", url], capture_output=True, creationflags=NO_WINDOW)
+        if out.returncode:
+            raise
+        return out.stdout
 
 
 def parse(page):
@@ -37,7 +44,7 @@ def chapter(n, days=7):
     if f.exists() and time.time() - f.stat().st_mtime < days * 86400:
         return json.loads(f.read_text("utf-8"))
     try:
-        page = _get(f"/vi/chapter/{n}/").decode("utf-8")
+        page = _get(f"{SITE}/vi/chapter/{n}/").decode("utf-8")
     except OSError:
         if f.exists():   # mất mạng thì dùng bản cũ
             return json.loads(f.read_text("utf-8"))
@@ -46,7 +53,7 @@ def chapter(n, days=7):
     for src in sorted(set(re.findall(r'src="(/sprites/[\w-]+\.png)"', page))):
         img = HERE / "thu" / src.split("/")[-1]
         if not img.exists():
-            img.write_bytes(_get(src))
+            img.write_bytes(_get(SITE + src))
             time.sleep(0.1)
     if data:
         f.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
@@ -67,9 +74,7 @@ def others(stage):
     f = HERE / f"khac-{stage}{MARK}.json"
     if f.exists():
         return json.loads(f.read_text("utf-8"))
-    req = urllib.request.Request("https://tatariwiki.com/campaign/" + stage.replace("-", "/"), headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        page = r.read().decode("utf-8").replace('\\"', '"')
+    page = _get("https://tatariwiki.com/campaign/" + stage.replace("-", "/")).decode("utf-8").replace('\\"', '"')
     start, teams = page.find('"lineups":['), []
     if start >= 0:
         for x in json.JSONDecoder().raw_decode(page[start + 10:])[0]:

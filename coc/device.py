@@ -10,7 +10,7 @@ import winreg
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 import cv2
@@ -40,7 +40,11 @@ class DeviceError(Exception):
     pass
 
 
+ELSEWHERE = 77
+# Đứng đầu mọi lệnh bấm: đang mở app khác thì thôi luôn, không bấm gì. Mất chừng 0,02 giây. Bảng của Android (không có dấu /) thì vẫn cho bấm.
+ONLY_GAME = f'case "$(dumpsys window | grep mCurrentFocus)" in *{GAME}/*) ;; */*) exit {ELSEWHERE};; esac'
 MUMU_PORT = 16384   # cổng ADB của máy MuMu số 0, mỗi máy sau cộng thêm 32
+WAKING = "Giả lập đang khởi động. Chờ nó lên rồi bấm Bắt đầu lại." if TRUNG else "Giả lập đang khởi động. Bấm Bắt đầu thì tool chờ nó lên rồi chạy."
 LD_VM = "Ld9BoxSVC.exe", "Ld9BoxHeadless.exe", "LdVBoxSVC.exe", "LdVBoxHeadless.exe"   # máy ảo chạy ngầm của LDPlayer, tắt sau cửa sổ vài giây
 LD_SETTINGS = {"basicSettings.adbDebug": 1, "advancedSettings.resolution": {"width": 1600, "height": 900}, "advancedSettings.resolutionDpi": 240}
 BY_HAND = ("tool không tự chỉnh LDPlayer được. Bạn vào Cài Đặt của LDPlayer: mục Hiển thị chọn Ngang, 1600 x 900 (DPI 240); "
@@ -209,6 +213,9 @@ def set_up_ld(serial, say, halted):
             patience = 15 if on[index][0] else 90
     at = wait(patience, seen)
     if halted() or good and at:
+        if at and Device(at).fit() < 0:   # vừa mở thì ADB thấy trước, Android lên sau
+            say("LDPlayer đang khởi động, tool chờ nó lên.")
+            wait(90, lambda: Device(at).fit() >= 0)
         return at
     if not file:
         raise DeviceError(BY_HAND)
@@ -253,10 +260,10 @@ class Grabber:
     """
     TURN = {90: cv2.ROTATE_90_COUNTERCLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_CLOCKWISE}
 
-    def __init__(self, folder, serial, turn):
+    def __init__(self, folder, serial):
         index = ld_index(serial)
         _, pid, width, height = ld_machines(folder)[index]
-        self.size, self.turn = (height, width), self.TURN.get(turn)
+        self.size, self.turn = (height, width), None
         self.at = _window(str(folder / "ldopengl64.dll"), index, pid)
         self.cap = ctypes.WINFUNCTYPE(ctypes.c_void_p)(1, "cap")
 
@@ -268,6 +275,23 @@ class Grabber:
         img = np.ctypeslib.as_array(ctypes.cast(data, ctypes.POINTER(ctypes.c_ubyte * (h * w * 3))).contents).reshape(h, w, 3)
         img = cv2.flip(img, 0)   # ảnh gốc lộn ngược
         return img if self.turn is None else cv2.rotate(img, self.turn)
+
+    def match(self, real, turn):
+        """Dò cách xoay để ảnh chụp thẳng giống ảnh real của Android, vì mỗi đời LDPlayer một khác. turn là góc Android báo, thử trước."""
+        ways = [(size, way) for size in (self.size, self.size[::-1]) for way in (self.TURN.get(turn), None, *self.TURN.values())]
+        for self.size, self.turn in ways:
+            img = self.shot()
+            if img is not None and img.shape == real.shape and gap(img, real) < ALIKE:
+                return self.size, self.turn
+
+
+ALIKE = 12   # hai ảnh cùng một màn lệch chưa tới chừng này, kể cả khi hình đang động; lộn ngược thì lệch từ 24 (đo trên 90 ảnh thật)
+
+
+def gap(a, b):
+    """Hai ảnh lệch nhau bao nhiêu, tính trên ảnh thu nhỏ."""
+    a, b = (cv2.resize(img, None, fx=0.05, fy=0.05, interpolation=cv2.INTER_AREA) for img in (a, b))
+    return cv2.absdiff(a, b).mean()
 
 
 class MumuGrabber:
@@ -304,6 +328,8 @@ class Device:
         self.serial = serial
         self.adb = adb or find_adb()
         self.grabber, self.recheck = None, 0
+        self.views, self.tried = {}, 0   # cách xoay ảnh chụp thẳng đã dò được; dò hụt mấy lần rồi
+        self.last, self.moved, self.calm = None, 0, 5   # ảnh chụp thẳng vừa rồi, lần cuối nó đổi, đứng im mấy giây thì phải ngờ
 
     @staticmethod
     def list(adb=None):
@@ -316,7 +342,8 @@ class Device:
             return ""
 
         def ready():
-            return [l.split("\t")[0] for l in call("devices").splitlines() if l.endswith("\tdevice")]
+            # Chỉ lấy giả lập trên máy này. Điện thoại cắm dây hay nối qua wifi cũng hiện ở đây, tool không đụng tới.
+            return re.findall(r"^(emulator-\d+|127\.0\.0\.\d+:\d+)\tdevice$", call("devices"), re.M)
 
         mumu = _listening(range(MUMU_PORT, MUMU_PORT + 4 * 32, 32)) if find_mumu() else []
         for port in mumu:   # MuMu không tự hiện, phải gọi nối
@@ -343,19 +370,21 @@ class Device:
             boots.setdefault(boot or serial, serial)   # hỏi không ra thì cứ coi là máy riêng
         return [*boots.values()]
 
-    def _run(self, *args):
+    def _run(self, *args, timeout=20):
         try:
             r = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True,
-                               timeout=20, creationflags=NO_WINDOW)
+                               timeout=timeout, creationflags=NO_WINDOW)
         except subprocess.TimeoutExpired:
             raise DeviceError("Giả lập không phản hồi.")
+        if r.returncode == ELSEWHERE:
+            raise DeviceError("đang mở app khác, không phải game.")
         if r.returncode != 0:
             error = r.stderr.decode("utf-8", "replace").strip()
             if "not found" in error or "offline" in error:   # giả lập vừa tắt hay mở lại: nối lại để lần sau gọi được
                 with suppress(OSError):
                     same = ld_names(ld_index(self.serial)) if mumu_index(self.serial) is None else ()   # LDPlayer mở lại có khi mang địa chỉ khác
                     self.serial = next((s for s in Device.list(self.adb) if s in same), self.serial)
-            raise DeviceError(error or "Lệnh ADB bị lỗi.")
+            raise DeviceError(error or f"giả lập không làm được lệnh {' '.join(args)[:90]}")
         return r.stdout
 
     def _grab(self):
@@ -367,25 +396,68 @@ class Device:
                 if index is not None:
                     self.grabber = MumuGrabber(find_mumu(), index)
                     return self.grabber.shot()
-                turn = re.search(rb"ROTATION_(\d+)", self._run("shell", "dumpsys window displays | grep -m1 mCurrentRotation"))
-                self.grabber = Grabber(find_ld(), self.serial, int(turn[1]))
+                grabber, turn = Grabber(find_ld(), self.serial), self._turned()
+                view = self.views.get((grabber.at, turn), "chưa dò")
+                if view == "chưa dò":
+                    real = self._screencap()
+                    if gap(real, cv2.rotate(real, cv2.ROTATE_180)) < 2 * ALIKE:   # màn trơn thì xoay kiểu nào cũng giống: lần chụp sau dò
+                        self.recheck = 0
+                        return real
+                    view, self.tried = grabber.match(real, turn), self.tried + 1
+                    if not view and self.tried < 30:   # game vừa đổi màn giữa hai lần chụp
+                        self.recheck = 0
+                        return real
+                    if turn is not None:   # không biết hướng xoay thì 10 giây sau dò lại
+                        self.views[grabber.at, turn] = view
+                if view:
+                    (grabber.size, grabber.turn), self.grabber, self.tried = view, grabber, 0
             return self.grabber and self.grabber.shot()
-        except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
+        except (DeviceError, OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
             return None
+
+    def _turned(self):
+        """Android báo màn hình đang xoay mấy độ, None nếu không hỏi được. Android 14 (LDPlayer 14) và Android 9 (LDPlayer 9) ghi ở hai chỗ."""
+        with suppress(DeviceError, TypeError):
+            out = self._run("shell", "dumpsys window displays | grep -m1 mCurrentRotation || dumpsys display | grep -m1 mCurrentOrientation")
+            turn = int(re.search(rb"=\D*(\d+)", out)[1])
+            return turn if turn > 3 else turn * 90
+
+    @cached_property
+    def bends(self):
+        """Có lệnh motionevent để kéo theo đường gấp khúc không. LDPlayer 9 thì chưa có."""
+        return b"motionevent" in self._run("shell", "input 2>&1; true")
 
     def screenshot(self):
         img = self._grab()
-        if img is not None:
-            return img
-        # Ảnh thô nén nhẹ nhanh gần gấp đôi PNG: 16 byte đầu là rộng, cao, kiểu màu (1 = RGBA), rồi tới điểm ảnh.
+        return self._screencap() if img is None or self._frozen(img) else img
+
+    def _frozen(self, img):
+        """Ảnh chụp thẳng đứng im dù game vẫn chạy: có thể vì cửa sổ giả lập bị thu nhỏ nên thôi vẽ. Khi đó chụp bằng lệnh của Android.
+        Hình trong game gần như lúc nào cũng động, nên im lâu mới so một lần, mỗi lần thấy không sao thì chờ lâu gấp đôi."""
+        now = time.time()
+        if not self.grabber:   # ảnh này là của Android
+            return False
+        if self.last is None or not np.array_equal(img, self.last):
+            self.last, self.moved, self.calm = img, now, 5
+        elif now - self.moved > self.calm:
+            self.moved, self.calm = now, min(300, 2 * self.calm)
+            real, again = self._screencap(), self.grabber.shot()
+            if again is not None and np.array_equal(again, img) and (img.shape != real.shape or gap(img, real) > ALIKE):
+                self.grabber, self.recheck, self.moved = None, now + 60, 0   # phút sau thử lại mà vẫn ra ảnh cũ này thì biết ngay
+                return True
+        return False
+
+    def _screencap(self):
+        # Ảnh thô nén nhẹ nhanh gần gấp đôi PNG: 16 byte đầu (Android cũ thì 12) là rộng, cao, kiểu màu (1 = RGBA), rồi tới điểm ảnh.
         try:
             data = zlib.decompress(self._run("exec-out", "screencap | gzip -1"), 31)
         except zlib.error:
             data = b""
         if data and len(data) > 16:
             w, h, kind = (int(v) for v in np.frombuffer(data[:12], np.uint32))
-            if kind == 1 and len(data) == 16 + w * h * 4:
-                return cv2.cvtColor(np.frombuffer(data, np.uint8, offset=16).reshape(h, w, 4), cv2.COLOR_RGBA2BGR)
+            head = len(data) - w * h * 4
+            if kind == 1 and head in (12, 16):
+                return cv2.cvtColor(np.frombuffer(data, np.uint8, offset=head).reshape(h, w, 4), cv2.COLOR_RGBA2BGR)
         data = self._run("exec-out", "screencap", "-p")
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
         if img is None:
@@ -393,11 +465,11 @@ class Device:
         return img
 
     def swipe(self, x1, y1, x2, y2, ms=700):
-        self._run("shell", "input", "swipe", *(str(int(v)) for v in (x1, y1, x2, y2, ms)))
+        self.shell(["input swipe " + " ".join(str(int(v)) for v in (x1, y1, x2, y2, ms))])
 
     def shell(self, steps):
-        """Chạy nhiều thao tác trong một lệnh cho nhanh."""
-        self._run("shell", "; ".join(steps))
+        """Chạy nhiều thao tác trong một lệnh cho nhanh, chỉ khi game đang mở trước màn hình."""
+        self._run("shell", "; ".join([ONLY_GAME, *steps]), timeout=20 + len(steps))   # LDPlayer 9 mất 0,2 giây một lệnh, máy yếu còn lâu hơn
 
     def front(self):
         """Tên gói của app đang mở trên màn hình, None nếu chưa rõ."""
@@ -405,7 +477,8 @@ class Device:
         return m and m[1]
 
     def fit(self):
-        """Giả lập này hợp với bản game đang chơi tới đâu: 2 là đang mở game đó, 1 là có cài mà chưa mở, 0 là đừng chọn."""
+        """Giả lập này hợp với bản game đang chơi tới đâu: 2 là đang mở game đó, 1 là có cài mà chưa mở, 0 là đừng chọn,
+        -1 là đang khởi động nên chưa trả lời được."""
         try:
             front = self.front()
             if front == GAME:
@@ -413,8 +486,8 @@ class Device:
             if front == OTHER or TRUNG and mumu_index(self.serial) is None:   # đang chơi bản kia; bản Trung mở trên LDPlayer là sập
                 return 0
             return int(GAME in self._run("shell", "pm", "list", "packages", GAME).decode("utf-8", "replace"))
-        except DeviceError:   # máy đang khởi động, chưa trả lời được
-            return 0
+        except DeviceError:
+            return -1
 
     def open(self, package):
         """Mở app. Trả về True nếu app vẫn đang chạy ngầm, chỉ bị đẩy ra ngoài."""
@@ -426,4 +499,8 @@ class Device:
 
     def tap(self, x, y):
         x, y = beside(x, y)
+        self.shell([f"input tap {int(x)} {int(y)}"])
+
+    def hit(self, x, y):
+        """Bấm ngay, khỏi hỏi app nào đang mở: lúc canh kéo cá, trễ một chút là trượt, mà ảnh vừa nhìn đã cho biết đang ở trong game."""
         self._run("shell", "input", "tap", str(int(x)), str(int(y)))

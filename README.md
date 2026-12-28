@@ -45,7 +45,7 @@ Mở LDPlayer, vào game, bấm đúp **`chay.bat`**, rồi làm theo số trên
 4. Muốn nghỉ thì bấm **Dừng**.
 5. Xem tool đang làm gì ở ô này.
 
-Tool đang chạy thì đừng bấm vào game. Bạn vẫn làm việc khác trên máy được, cửa sổ game bị che cũng không sao.
+Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game khác hay làm việc trên máy như thường: LDPlayer bị che hay thu nhỏ thì tool vẫn chạy, và tool chỉ bấm trong game này, không đụng tới thứ gì khác.
 
 ## Từng tool làm gì
 
@@ -69,6 +69,7 @@ Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, l�
 | Mở `chay.bat` mà cửa sổ đen đòi cài Python | Bạn tải nhầm bản mã nguồn. Tải lại bằng link ở đầu trang |
 | Máy chậm | Tắt bớt phần mềm khác. Máy 8 GB RAM chỉ nên mở một giả lập |
 | Tool dừng mà không rõ vì sao | Mở tệp `nhat-ky.txt`, xem mấy dòng cuối |
+| Không biết mình dùng bản mới chưa | Số trên tiêu đề cửa sổ phải trùng với số ở [trang tải](https://github.com/AnyPham/coc-tool/releases/latest) |
 
 ### Chỉnh LDPlayer bằng tay
 

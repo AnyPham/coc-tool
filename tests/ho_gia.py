@@ -156,9 +156,12 @@ class Lake:
         if self.rng.random() >= self.deaf:   # deaf: tỷ lệ cú bấm bị game nuốt mất
             self.queue.append((self.c.t + late, x, y))
         self.c.t += self.call
+    hit = tap
 
     def front(self):
         self.c.t += 0.1
+        if -1 in self.errors:   # đứng hình thì hỏi gì cũng không trả lời
+            raise DeviceError("Giả lập không phản hồi.")
         return climb.GAME if self.running else "com.android.launcher3"
 
     def open(self, package):

@@ -401,7 +401,7 @@ class Fisher:
         Trả về True nếu thấy đổi, tức là trúng.
         """
         sent = before = time.perf_counter()
-        self.device.tap(*CAST)
+        self.device.hit(*CAST)
         while before - sent < 0.8:
             at = bar(self.device.screenshot())
             now = time.perf_counter()

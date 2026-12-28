@@ -104,6 +104,7 @@ class Arranger:
         self.drag = DRAG   # tự học: đặt hụt là máy đang ì, kéo và chờ lâu hơn; đặt trúng thì nhanh dần lên
         self.fixed = 0     # số con phải kéo lại ở lần sắp vừa rồi
         self.fresh = False   # danh sách thẻ đang đứng ở đầu, khỏi cuộn
+        self.busy = set()    # các ô đang có thú, để biết ghé qua ô nào được
 
     # ---- nhìn ----
     def stage(self, img):
@@ -196,7 +197,14 @@ class Arranger:
     def learn(self):
         """Ghi nhớ mọi thẻ thú, để lần sau kéo thẳng không cần tìm."""
         self.last = None
-        self.do([self.tap_cells(CELLS) + ["sleep 1"]])   # thẻ đang dùng bị tối đi, khó nhận mặt
+        for _ in range(3):   # dọn bàn trước, vì thẻ đang dùng bị tối đi, khó nhận mặt
+            count = self.count(self.device.screenshot())
+            if count is None:
+                raise Gone
+            if not count:
+                self.last = {}
+                break
+            self.do([self.tap_cells(CELLS) + ["sleep 1"]])
         return self.scan(range(5))
 
     def scan(self, elements):
@@ -212,7 +220,8 @@ class Arranger:
         return cards
 
     def arrange(self, goal, cards):
-        chunks = self.plan(self.last, goal, cards) if self.last else \
+        self.busy = set()
+        chunks = self.plan(self.last, goal, cards) if self.last is not None else \
             [self.tap_cells(CELLS) + [self.rest(0.6)], *(a + b for a, b in self.place(goal, cards))]
         self.last = None   # dừng giữa chừng thì không còn biết bàn ra sao
         self.do(chunks)
@@ -223,6 +232,7 @@ class Arranger:
         extra = [c for c, f in board.items() if f not in goal.values()]
         board = {c: f for c, f in board.items() if c not in extra}
         first = self.tap_cells(extra) + (["sleep 0.15"] if extra else []) + self.shift(board, goal)
+        self.busy = {*board}
         return [first, *(a + b for a, b in self.place({c: f for c, f in goal.items() if f not in board.values()}, cards))]
 
     def shift(self, board, goal):
@@ -249,10 +259,20 @@ class Arranger:
             out.setdefault((cards[f][1], cards[f][0]), {})[cell] = f
         return sorted(out.items())
 
-    def pull(self, x1, y1, x2, y2):
-        """Kéo một thẻ vào ô. Đường kéo gần nằm ngang thì game tưởng là cuộn danh sách, nên kéo thẳng lên trước rồi mới rẽ."""
-        if abs(y2 - y1) > 0.75 * abs(x2 - x1):
-            return [f"input swipe {x1} {y1} {x2} {y2} {self.drag}", REST]
+    def pull(self, x1, y1, x2, y2, free=()):
+        """Kéo một thẻ vào ô. Đường kéo gần nằm ngang thì game tưởng là cuộn danh sách, nên kéo thẳng lên trước rồi mới rẽ.
+        LDPlayer 9 không có lệnh để rẽ: thả xuống một ô trống trong free, rồi kéo từ ô đó sang."""
+        def steep(p):
+            return abs(p[1] - y1) > 0.75 * abs(p[0] - x1)
+
+        def swipe(a, b):
+            return [f"input swipe {a[0]} {a[1]} {b[0]} {b[1]} {self.drag}", REST]
+        start, end = (x1, y1), (x2, y2)
+        if steep(end):
+            return swipe(start, end)
+        if not getattr(self.device, "bends", True):
+            stop = min(filter(steep, map(self.at, free)), key=lambda p: abs(p[0] - x2) + abs(p[1] - y2), default=None)
+            return swipe(start, stop) + [self.rest(0.15)] + swipe(stop, end) if stop else swipe(start, end)
         path = ("DOWN", x1, y1), ("MOVE", x1, y2 + 60), ("MOVE", x1, y2), ("MOVE", (x1 + x2) // 2, y2), ("MOVE", x2, y2), ("UP", x2, y2)
         return [step for do, x, y in path for step in (f"input motionevent {do} {x} {y}", self.rest(0.02))]
 
@@ -260,7 +280,8 @@ class Arranger:
         """Các bước kéo thẻ vào ô. spots là chỗ của từng thẻ."""
         steps = []
         for cell, f in goal.items():
-            steps += self.pull(*spots[f][:2], *self.at(cell))
+            steps += self.pull(*spots[f][:2], *self.at(cell), [c for c in CELLS if c not in self.busy and c != cell])
+            self.busy.add(cell)
         return steps
 
     def place(self, goal, cards):
@@ -295,6 +316,7 @@ class Arranger:
             # Ô nào không thấy đúng thú thì bỏ con đang đứng đó, rồi nhìn tận mắt thẻ nằm đâu mới kéo.
             self.fresh = False
             self.do([self.tap_cells([c for c in CELLS if c not in board]) + ["sleep 0.3"] + self.shift(board, goal)])
+            self.busy = {*board}
             for (side, element), part in self.pages({c: f for c, f in goal.items() if f not in board.values()}, cards):
                 img = self.open_page(element, side)
                 spots = read_cards(img, looks(part.values(), cards))

@@ -20,6 +20,7 @@ OUT.mkdir(parents=True)
 subprocess.run(["git", "archive", "--format=zip", "-o", OUT / "ma.zip", "HEAD"], cwd=HERE, check=True)   # đúng những tệp có trên GitHub, không kèm bài thử
 shutil.unpack_archive(OUT / "ma.zip", BOX)
 (OUT / "ma.zip").unlink()
+(BOX / "so-ban.txt").write_text(os.environ.get("GITHUB_RUN_NUMBER", "0"))   # hiện trên tiêu đề cửa sổ, trùng với số trên trang tải
 
 # Python: bỏ phần dành cho lập trình viên và thư viện cài riêng của máy đang đóng gói
 drop = {BASE: {"Doc", "Tools", "include", "libs", "Scripts", "NEWS.txt"},
@@ -63,6 +64,7 @@ assert "2026" in text, text
 print("Chay duoc, doc ra:", text)
 """
 subprocess.run([*run, "-c", code], cwd=BOX, env=env, check=True)
+subprocess.run(["curl", "--version"], env=env, check=True, capture_output=True)   # Windows phải có sẵn curl, xem coc/formation.py
 assert (PY / "pythonw.exe").exists()   # chay.bat mở tool bằng tệp này
 
 shutil.make_archive(str(OUT / "coc-tool"), "zip", OUT, "coc-tool")

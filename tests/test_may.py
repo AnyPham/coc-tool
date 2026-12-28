@@ -45,6 +45,112 @@ def test_khong_chup_thang_duoc_thi_dung_screencap(fault, monkeypatch, tmp_path):
     assert (d.screenshot() == UP).all()
 
 
+def android(monkeypatch, frame, answer, real):
+    """Máy LDPlayer đời lạ: cửa sổ đưa ra ảnh frame, hỏi hướng xoay thì trả lời answer (None là không có câu trả lời)."""
+    g = grabber(None, frame)
+
+    def make(folder, serial):
+        g.size, g.turn = (900, 1600), None   # ldconsole luôn ghi cỡ màn hình nằm ngang
+        return g
+    raw = gzip.compress(np.array([900, 1600, 1, 0], np.uint32).tobytes() + cv2.cvtColor(real, cv2.COLOR_BGR2RGBA).tobytes(), 1)
+
+    def run(*args, **k):
+        if "dumpsys" not in args[1]:
+            shots.append(args)
+            return raw
+        if answer is None:
+            raise device.DeviceError("giả lập không làm được lệnh")
+        return answer
+    shots = []
+    monkeypatch.setattr(device, "Grabber", make)
+    monkeypatch.setattr(device, "find_ld", lambda: None)
+    d = device.Device("emulator-5554", adb="adb")
+    d._run = run
+    return d, shots
+
+
+@pytest.mark.parametrize("answer", [b"    mCurrentRotation=ROTATION_90\n", b"    mCurrentOrientation=1\n", b"    mCurrentOrientation=0\n", None])
+@pytest.mark.parametrize("back", [None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_COUNTERCLOCKWISE])
+def test_doi_ldplayer_nao_cung_chup_thang_dung_chieu(monkeypatch, answer, back):
+    """Đời nào đưa ảnh xoay kiểu gì, báo hướng xoay ra sao thì cũng tự dò ra bằng cách so với ảnh của Android."""
+    real = picture(Path(__file__).parent / "anh-that" / "ai-22-5.png")
+    d, shots = android(monkeypatch, real if back is None else cv2.rotate(real, back), answer, real)
+    assert all((d.screenshot() == real).all() for _ in range(3)) and d.grabber and len(shots) == 1   # chỉ hỏi Android một lần
+    d.recheck = 0   # 10 giây sau xem lại
+    assert (d.screenshot() == real).all() and len(shots) == (2 if answer is None else 1)
+
+
+@pytest.mark.parametrize("answer", [b"    mCurrentOrientation=1\n", None])
+def test_doi_ldplayer_khong_chup_thang_duoc_thi_khong_bao_gio_bo_do(monkeypatch, answer):
+    """29/12: LDPlayer ở quán net (Android 9) không có dòng mCurrentRotation. Cứ 10 giây tool hỏi lại một lần là hỏng việc đang làm,
+    nên ghi nhớ thẻ thú mười lần liền không xong."""
+    real = picture(Path(__file__).parent / "anh-that" / "ai-22-5.png")
+    d, _ = android(monkeypatch, np.zeros((900, 1600, 3), np.uint8), answer, real)
+    for _ in range(40):
+        assert (d.screenshot() == real).all()
+    assert not d.grabber and (d.recheck > 0 or answer is None)   # dò mãi không khớp thì thôi hẳn, khỏi dò cho chậm
+
+
+@pytest.mark.parametrize("case", ["thôi vẽ", "game đứng yên", "vừa kịp đổi màn"])
+def test_cua_so_gia_lap_thoi_ve_hinh_thi_chup_bang_android(monkeypatch, case):
+    """Thu nhỏ giả lập mà nó thôi vẽ thì ảnh chụp thẳng đứng im mãi, tool sẽ tưởng bấm gì cũng không ăn."""
+    old, new = (picture(Path(__file__).parent / "anh-that" / f"ai-{n}.png") for n in ("22-5", "thang"))
+    d, clock, seen = device.Device("emulator-5554", "adb"), [1000.0], []
+    monkeypatch.setattr(device, "time", type("", (), {"time": staticmethod(lambda: clock[0])}))
+    now = {"thẳng": old, "android": old}
+    window = type("", (), {"shot": lambda self: now["thẳng"].copy()})()
+
+    def grab():
+        if clock[0] > d.recheck:
+            d.grabber = window
+        return d.grabber and d.grabber.shot()
+    d._grab = grab
+
+    def screencap():
+        seen.append(clock[0])
+        if case == "vừa kịp đổi màn":
+            now["thẳng"] = now["android"] = new
+        return now["android"]
+    d._screencap = screencap
+    if case == "thôi vẽ":
+        now["android"] = new
+    shots = []
+    for _ in range(200):   # 100 giây, quá một phút là có lần thử chụp thẳng lại
+        shots.append(d.screenshot())
+        clock[0] += 0.5
+    if case == "thôi vẽ":
+        assert all((s == new).all() for s in shots[11:]) and d.grabber is None
+    else:
+        assert d.grabber and len(seen) < 6 and (shots[-1] == now["thẳng"]).all()
+
+
+@pytest.mark.parametrize("head", [12, 16])
+def test_anh_tho_cua_android_cu_ngan_hon_4_byte(head):
+    d = device.Device("emulator-5554", "adb")
+    raw = np.array([900, 1600, 1, 0], np.uint32).tobytes()[:head] + cv2.cvtColor(UP, cv2.COLOR_BGR2RGBA).tobytes()
+    d._run = lambda *args: gzip.compress(raw, 1) if "gzip" in args[1] else pytest.fail("chụp lại bằng PNG, chậm gấp đôi")
+    assert (d._screencap() == UP).all()
+
+
+def test_dang_mo_app_khac_thi_khong_bam(monkeypatch):
+    """29/12: mở app khác trong giả lập thì tool không được bấm vào app đó."""
+    sent = []
+    monkeypatch.setattr(device.subprocess, "run", lambda cmd, **k: sent.append(cmd[-1]) or type("", (), {"returncode": device.ELSEWHERE, "stderr": b"", "stdout": b""}))
+    d = device.Device("emulator-5554", "adb")
+    for act in (lambda: d.tap(1, 2), lambda: d.swipe(1, 2, 3, 4), lambda: d.shell(["input tap 1 2", "sleep 1"])):
+        with pytest.raises(device.DeviceError, match="đang mở app khác"):
+            act()
+    assert len(sent) == 3 and all(s.startswith(device.ONLY_GAME + "; input ") for s in sent) and ban.GAME in device.ONLY_GAME
+
+
+@pytest.mark.parametrize("usage, bends", [(b"tap <x> <y>\n swipe <x1> <y1> <x2> <y2>", False), (b"motionevent <DOWN|UP|MOVE> <x> <y>", True)])
+def test_doi_android_nao_keo_gap_khuc_duoc(monkeypatch, usage, bends):
+    asked = []
+    monkeypatch.setattr(device.subprocess, "run", lambda cmd, **k: asked.append(cmd) or type("", (), {"returncode": 0, "stderr": b"", "stdout": usage}))
+    d = device.Device("emulator-5554", "adb")
+    assert d.bends is bends and d.bends is bends and len(asked) == 1
+
+
 def test_dia_chi_nao_la_mumu():
     assert [device.mumu_index(s) for s in ("emulator-5554", "127.0.0.1:5555", "127.0.0.1:16384", "127.0.0.1:16416")] == [None, None, 0, 1]
 
@@ -81,6 +187,7 @@ def test_mumu_chup_dung_chieu_va_noi_lai_khi_mumu_tat(monkeypatch):
     (1, set(), {"emulator-5554": "L"}, {}, ["emulator-5554"]),                                                # không mở MuMu thì khỏi gọi gì
     (2, set(), {"emulator-5554": "L", "emulator-5556": "K"}, {}, ["emulator-5554", "emulator-5556"]),
     (2, set(), {"emulator-5554": "", "emulator-5556": ""}, {}, ["emulator-5554", "emulator-5556"]),           # hỏi không ra thì để riêng
+    (1, set(), {"RF8N30ABCDE": "Đ", "192.168.1.9:5555": "Đ", "emulator-5554": "L"}, {}, ["emulator-5554"]),   # điện thoại cắm vào máy thì không đụng tới
     (1, set(), {"127.0.0.2:5555": "L", "emulator-5554": "L"}, {}, ["127.0.0.2:5555"]),                        # vừa tắt MuMu, địa chỉ gọi lúc nãy còn đó
     (1, {("127.0.0.1", 5555), ("127.0.0.2", 5555)}, {}, {"127.0.0.2:5555": "L"}, ["127.0.0.2:5555"]),         # LDPlayer mở sau tool thì adb không tự thấy
     (1, {("127.0.0.1", 5555)}, {}, {"127.0.0.1:5555": "L"}, ["127.0.0.1:5555"]),
@@ -126,7 +233,7 @@ def test_ldplayer_mo_lai_mang_dia_chi_khac_thi_theo_dia_chi_do(monkeypatch, show
 
 @pytest.mark.parametrize("front, packages, fit", [
     (ban.GAME, "", 2), (ban.OTHER, ban.GAME, 0),   # đang mở game bản này, đang chơi bản kia
-    ("com.android.launcher3", ban.GAME, 1), (None, ban.OTHER, 0), (device.DeviceError("đang khởi động"), ban.GAME, 0)])
+    ("com.android.launcher3", ban.GAME, 1), (None, ban.OTHER, 0), (device.DeviceError("đang khởi động"), ban.GAME, -1)])
 def test_gia_lap_co_hop_voi_ban_dang_choi(monkeypatch, front, packages, fit):
     def look(self):
         if isinstance(front, Exception):
@@ -236,6 +343,14 @@ def test_ldplayer_dung_roi_hoac_dang_khoi_dong_thi_khong_tat(ld, width, height, 
     if serial == "127.0.0.2:5555":
         monkeypatch.setattr(device.Device, "list", staticmethod(lambda adb=None: [serial]))
     assert device.set_up_ld(serial, fake.said.append, lambda: False) == (serial or "emulator-5554") and not fake.calls and not fake.said
+
+
+def test_adb_thay_roi_ma_android_chua_len_thi_cho(ld, monkeypatch):
+    """29/12: LDPlayer vừa mở, tool bấm luôn thì hỏng, báo là máy đó chưa có game."""
+    fake = ld(1, 1600, 900)
+    monkeypatch.setattr(device.Device, "fit", lambda self: 2 if fake.t > 1030 else -1)
+    assert device.set_up_ld("emulator-5554", fake.said.append, lambda: False) == "emulator-5554" and not fake.calls
+    assert 1030 < fake.t < 1035 and fake.said == ["LDPlayer đang khởi động, tool chờ nó lên."]
 
 
 @pytest.mark.parametrize("trouble", ["tệp bị khóa", "không tắt được", "không có tệp", "ldconsole hỏng", "mở mãi không nối được"])
@@ -357,7 +472,7 @@ def test_bam_trung_nhan_18_thi_doi_ra_ngoai(monkeypatch, trung, at, to):
     """28/12: nút X của bảng gói quà nằm sát nhãn 18+, bấm trúng nhãn thì game không nhận. Bản Trung không có nhãn này."""
     monkeypatch.setattr(device, "TRUNG", trung)
     d = device.Device.__new__(device.Device)
-    d._run = lambda *words: sent.append(words)
+    d._run = lambda *words, **k: sent.append(words[-1])
     sent = []
     d.tap(*at)
-    assert sent == [("shell", "input", "tap", str(to[0]), str(to[1]))]
+    assert sent[0].endswith(f"; input tap {to[0]} {to[1]}")

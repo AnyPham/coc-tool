@@ -1,6 +1,7 @@
 """Tool chạy ải: đọc màn hình thật, xếp thú đúng ô, thua thì đổi đội hình."""
 import random
 import time
+import urllib.error
 from pathlib import Path
 
 import cv2
@@ -189,6 +190,25 @@ def test_duong_keo_gan_nam_ngang_thi_keo_len_truoc():
             assert (x1, y1) == (x, y) and spots[-1] == hand.at(cell) and abs(y2 - y1) > 0.7 * abs(x2 - x1)
             bent += len(steps) > 1
     assert 0 < bent < 30   # đường dốc thì vẫn kéo thẳng cho nhanh
+
+
+def test_ldplayer_9_khong_keo_gap_khuc_duoc_thi_ghe_qua_o_trong():
+    """29/12: LDPlayer đời Android 9 không có lệnh motionevent. Thẻ nào kéo thẳng thì gần nằm ngang phải thả xuống một ô trống rồi kéo tiếp."""
+    rng, stops = random.Random(3), 0
+    for turn in range(300):
+        game, goal, sent = Game(some_board(rng)), some_board(rng), []
+        game.bends, act = False, game.shell
+        game.shell = lambda steps: sent.extend(s.split() for s in steps) or act(steps)
+        hand = arrange.Arranger(game, None)
+        hand.last = dict(game.board) if turn % 3 else {} if turn % 2 else None
+        if hand.last == {}:
+            game.board = {}
+        hand.arrange(goal, CARDS)
+        assert game.board == goal == hand.last
+        pulls = [list(map(int, s[2:6])) for s in sent if s[1] == "swipe" and int(s[3]) > 975 and s[3] != "1150"]
+        assert len(pulls) and all(abs(y2 - y1) > 0.75 * abs(x2 - x1) for x1, y1, x2, y2 in pulls)
+        stops += len(pulls) and sum(s[1] == "swipe" and int(s[3]) < 975 for s in sent)
+    assert stops
 
 
 def test_khong_nho_ban_thi_xep_lai_tu_dau():
@@ -403,6 +423,20 @@ def fake(game, **kw):
     c.recent = lambda: []
     c.wiki = lambda stage: [("tatariwiki", team) for team in teams[1:]]
     return c
+
+
+@pytest.mark.parametrize("code", [0, 6])
+def test_windows_moi_cai_thieu_chung_chi_thi_tai_doi_hinh_bang_curl(monkeypatch, code):
+    """Python báo CERTIFICATE_VERIFY_FAILED trên Windows mới cài, còn curl có sẵn của Windows thì tự lấy chứng chỉ."""
+    def urlopen(*a, **k):
+        raise urllib.error.URLError("CERTIFICATE_VERIFY_FAILED")
+    monkeypatch.setattr(formation.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(formation.subprocess, "run", lambda cmd, **k: type("", (), {"returncode": code, "stdout": cmd[-1].encode()}))
+    if code:   # mất mạng thật
+        with pytest.raises(OSError, match="CERTIFICATE"):
+            formation._get("https://trang")
+    else:
+        assert formation._get("https://trang") == b"https://trang"
 
 
 def test_tu_man_chinh_vao_ai_roi_qua_ai_lien_tuc_sang_ca_chuong_moi():
@@ -777,12 +811,23 @@ def test_bam_dung_la_dung_ngay():
     assert lines == ["Đã dừng.", "Lần này qua được 0 ải."]
 
 
+@pytest.mark.parametrize("counts, taps, known", [([0], 0, True), ([15, 0], 25, True), ([15, 3, 0], 50, True), ([15] * 3, 75, False)])
+def test_ghi_nho_the_thi_don_ban_truoc_ban_trong_roi_thi_thoi(monkeypatch, counts, taps, known):
+    device, sent = Taps(), []
+    device.shell = sent.extend
+    hand = arrange.Arranger(device, None)
+    monkeypatch.setattr(hand, "count", lambda img, left=iter(counts): next(left))
+    monkeypatch.setattr(hand, "scan", lambda elements: CARDS)
+    assert hand.learn() == CARDS and sum("tap" in s for s in sent) == taps and hand.last == ({} if known else None)
+
+
 def test_khong_ghi_nho_the_khi_game_dang_o_man_khac(reader):
     """Từng ghi nhớ ngay lúc màn Chiến Thắng hiện ra và xóa sạch trí nhớ cũ."""
-    device = Taps(real("thang"))
-    device.shell = lambda steps: None
+    device, sent = Taps(real("thang")), []
+    device.shell = sent.append
     with pytest.raises(arrange.Gone):
         arrange.Arranger(device, reader).learn()
+    assert not sent
 
 
 def test_it_hon_15_con_thi_bam_xac_nhan_roi_cho_vao_tran(reader):
@@ -807,7 +852,7 @@ def test_gia_lap_dung_hinh_hay_het_bo_nho_thi_thu_lai(fault, times, done):
         if left[0] >= 0:
             raise fault("Giả lập không phản hồi.")
         return game.img
-    game.screenshot = screenshot
+    game.screenshot = game.front = screenshot   # đứng hình thì hỏi gì cũng không trả lời
     c.run()
     assert c.done == done and (done or "Giả lập không phản hồi" in c.lines[-2])
 

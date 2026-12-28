@@ -307,14 +307,19 @@ class Escape:
     # ---- chữa trục trặc ----
     def caught(self, e, failed, cures):
         """Đang chạy thì lỗi e, lần thứ failed liền nhau. Lỗi do máy thì chờ, lỗi khác thì tự chữa."""
-        if shaky(e):
+        if shaky(e) and not (failed % 5 == 0 and self.awake(e)):
             hold_on(e, failed, self.tool.log, self.tool.wait)
         else:
             self.heal(e, cures)
 
+    def awake(self, e):
+        """Một lệnh cứ hỏng hoài mà giả lập vẫn trả lời: không phải nó đứng hình, phải ghi lại lỗi và đổi cách."""
+        with suppress(DeviceError):
+            return isinstance(e, DeviceError) and self.tool.device.front() is not None
+
     def heal(self, e, cures):
         """Trục trặc e: làm cách chữa từng được việc nhất mà lần này chưa thử. cures là {tên cách: việc phải làm}."""
-        why = str(e) if isinstance(e, Trouble) else f"lỗi {type(e).__name__}."
+        why = str(e)[:200] if isinstance(e, (Trouble, DeviceError)) else f"lỗi {type(e).__name__}."
         if not isinstance(e, Trouble):
             text = f"{time.strftime('%d/%m %H:%M')}\n{''.join(traceback.format_exception(e))}\n"
             ERRORS.write_text((ERRORS.read_text("utf-8")[-20000:] if ERRORS.exists() else "") + text, "utf-8")

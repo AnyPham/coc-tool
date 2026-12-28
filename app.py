@@ -1,4 +1,5 @@
 """Cửa sổ chính: chọn tool bên trái, cài đặt và chạy bên phải. Mở bằng chay.bat."""
+import ctypes
 import msvcrt
 import os
 import queue
@@ -15,7 +16,7 @@ if "--trung" in sys.argv:   # chay-trung.bat, phải đặt trước khi nạp c
     os.environ["COC_BAN"] = "trung"
 
 from coc.ban import CHECKED, MARK, TRUNG
-from coc.device import Device, DeviceError, asleep, ld_index, mumu_index, set_up_ld, why_none
+from coc.device import WAKING, Device, DeviceError, asleep, ld_index, mumu_index, set_up_ld, why_none
 from coc.tools import TOOLS
 from coc.vision import Reader
 
@@ -43,7 +44,8 @@ def only_one(serial):
 class App(ctk.CTk):
     def __init__(self):
         super().__init__(fg_color=BG)
-        self.title("COC Tool - bản Trung" if TRUNG else "COC Tool")
+        number = Path(__file__).with_name("so-ban.txt")   # chỉ bản tải về mới có, để biết đang chạy bản số mấy
+        self.title(("COC Tool - bản Trung" if TRUNG else "COC Tool") + (f" - số {number.read_text().strip()}" if number.exists() else ""))
         self.geometry(f"660x700+{self.winfo_screenwidth() // 2 if TRUNG else 60}+20")   # mở cả hai bản thì hai cửa sổ nằm cạnh nhau
         self.minsize(620, 540)
         self.logs, self.thread, self.runner, self.halt, self.reader = queue.Queue(), None, None, False, None
@@ -155,8 +157,9 @@ class App(ctk.CTk):
             why = str(e)
         found = sorted(fit, key=fit.get, reverse=True)
         self.device.configure(values=found)
-        self.device.set(found[0] if found and fit[found[0]] else NO_DEVICE)
-        return (why or why_none(found)) if self.device.get() == NO_DEVICE else None
+        best = fit[found[0]] if found else 0
+        self.device.set(found[0] if best > 0 else NO_DEVICE)
+        return None if best > 0 else why or (WAKING if best < 0 else why_none(found))
 
     def look(self):
         if why := self.refresh():
@@ -164,9 +167,9 @@ class App(ctk.CTk):
 
     def start(self):
         why = None
-        if self.device.get() == NO_DEVICE or not Device(self.device.get()).fit():   # giả lập tắt rồi, hay chỗ đó giờ là máy khác
+        if self.device.get() == NO_DEVICE or Device(self.device.get()).fit() < 1:   # giả lập tắt rồi, hay chỗ đó giờ là máy khác
             why = self.refresh()
-        if why and not asleep(self.device.cget("values")):
+        if why and not (asleep(self.device.cget("values")) or why == WAKING and not TRUNG):
             return self.say(why)
         try:
             values = self.values()
@@ -183,8 +186,9 @@ class App(ctk.CTk):
         try:
             if not TRUNG:   # MuMu thì không tự mở lại, vì vào lại game bản Trung là phải gõ mật khẩu
                 old, serial = serial, set_up_ld(serial, self.logs.put, lambda: self.halt)
-                if not self.halt and (not serial or serial != old and not Device(serial).fit()):
-                    return self.logs.put(why_none([serial] if serial else []))
+                fit = Device(serial).fit() if serial and serial != old else bool(serial)
+                if not self.halt and fit < 1:
+                    return self.logs.put(WAKING if fit < 0 else why_none([serial] if serial else []))
                 if serial != old:
                     self.found = serial
             if self.halt:
@@ -220,5 +224,14 @@ class App(ctk.CTk):
         self.destroy()
 
 
+def main():
+    for _ in range(3):   # máy đang bận thì có khi Windows đọc hụt một tệp của cửa sổ, mở lại là được
+        try:
+            return App().mainloop()
+        except Exception as e:
+            why = e
+    ctypes.windll.user32.MessageBoxW(None, f"Tool không mở được: {why}", "COC Tool", 0x10)   # không có cửa sổ đen nên phải tự báo
+
+
 if __name__ == "__main__":
-    App().mainloop()
+    main()

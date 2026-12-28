@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from coc import learn
+from coc.device import DeviceError
 from coc.engine import Stop
 from coc.learn import BLANK, EDGE, Escape, Trouble, ways
 from coc.vision import Reader, Word, picture
@@ -260,6 +261,17 @@ def test_truc_trac_thi_thu_tung_cach_roi_nho_cach_duoc(book):
         for _ in range(99):
             may.escape.heal(Trouble("hỏng nặng."), cures)
     assert set(done[3:]) == {"nhẹ", "vừa", "nặng"} and len(done) == 3 + len(learn.NAPS)
+
+
+@pytest.mark.parametrize("alive", [True, False])
+def test_mot_lenh_cu_hong_hoai_ma_gia_lap_van_song_thi_ghi_lai_va_doi_cach(alive):
+    """29/12: lệnh hỏng nào cũng coi là giả lập đơ nên cứ chờ rồi làm lại y vậy, nhật ký không ghi hỏng vì sao."""
+    may, done = May("nhà", nhà=HOME), []
+    may.front = lambda: "game" if alive else (_ for _ in ()).throw(DeviceError("Giả lập không phản hồi."))
+    for failed in range(1, 11):
+        may.escape.caught(DeviceError("lệnh này hỏng"), failed, {"đổi cách": lambda: done.append(1)})
+    assert len(done) == (2 if alive else 0) and sum("lệnh này hỏng" in line for line in may.lines) == (3 if alive else 1)
+    assert learn.ERRORS.exists() == alive and any("không phản hồi" in line for line in may.lines) == (not alive)
 
 
 def test_loi_chua_luong_toi_thi_ghi_lai():

@@ -3,7 +3,9 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
+from tkinter import TclError
 
 import pytest
 
@@ -17,7 +19,10 @@ def window():
         m.setattr(app.Device, "list", staticmethod(lambda adb=None: ["emulator-5554"]))
         m.setattr(app.Device, "fit", lambda self: 1)
         m.setattr(app, "set_up_ld", lambda serial, say, halted: serial)
-        w = app.App()
+        for _ in range(3):   # Tk trên Windows thỉnh thoảng đọc hụt tệp của nó, app.main cũng mở lại như vậy
+            with suppress(TclError):
+                w = app.App()
+                break
         w.withdraw()
         yield w
         w.destroy()
@@ -140,6 +145,44 @@ def test_ldplayer_chua_bat_debug_adb_thi_bam_bat_dau_la_tool_tu_bat(window, monk
     wait(window, lambda: window.thread is None)
     log = window.out.get("1.0", "end").split("Tool tự chỉnh")[-1]   # chỉ xem phần vừa ghi, cửa sổ này nhiều bài thử dùng chung
     assert want in log and "Lỗi" not in log and window.device.get() == (found if fit else app.NO_DEVICE)
+
+
+@pytest.mark.parametrize("fit, want", [(2, "đang chạy"), (0, "chưa có game bản Việt"), (-1, "đang khởi động")])
+def test_android_dang_len_thi_bao_dung_va_bam_bat_dau_la_cho(window, monkeypatch, fit, want):
+    """29/12: LDPlayer vừa mở, Android chưa lên hẳn mà tool báo là máy đó chưa có game."""
+    now = [-1]
+    monkeypatch.setattr(app, "set_up_ld", lambda serial, say, halted: now.__setitem__(0, fit) or "emulator-5554")
+    monkeypatch.setattr(app.Device, "fit", lambda self: now[0])
+    monkeypatch.setattr(app.Device, "list", staticmethod(lambda adb=None: ["emulator-5554"]))
+    monkeypatch.setattr("coc.device.running", lambda *names: [])
+    monkeypatch.setattr(app, "Reader", lambda: None)
+    window.look()
+    said = window.out.get("1.0", "end").splitlines()[-2]
+    assert "Giả lập đang khởi động" in said and "chưa có game" not in said and window.device.get() == app.NO_DEVICE
+    window.tool = Tool("Chạy ải", "", lambda device, reader, log, v: type("", (), {"run": lambda self: log("đang chạy"), "stop": lambda self: None})())
+    window.start()
+    wait(window, lambda: window.thread is None)
+    assert want in window.out.get("1.0", "end").split("--- Chạy ải ---")[-1]
+
+
+@pytest.mark.parametrize("bad, opened, told", [(0, 1, 0), (1, 1, 0), (3, 0, 1)])
+def test_mo_hut_thi_mo_lai_khong_duoc_thi_bao(monkeypatch, bad, opened, told):
+    """29/12: có lúc Tk báo không đọc được một tệp .tcl vẫn nằm đó. Tool mở bằng pythonw nên lỗi này không hiện ra đâu cả."""
+    left, seen = [bad], {"mở": 0, "báo": 0}
+
+    class Fake:
+        def __init__(self):
+            left[0] -= 1
+            if left[0] >= 0:
+                raise RuntimeError("Can't find a usable tk.tcl")
+
+        def mainloop(self):
+            seen["mở"] += 1
+    monkeypatch.setattr(app, "App", Fake)
+    box = type("", (), {"MessageBoxW": staticmethod(lambda *a: seen.__setitem__("báo", seen["báo"] + 1))})
+    monkeypatch.setattr(app, "ctypes", type("", (), {"windll": type("", (), {"user32": box})}))
+    app.main()
+    assert seen == {"mở": opened, "báo": told}
 
 
 def test_may_de_giao_dien_sang_van_doc_duoc_chu():
