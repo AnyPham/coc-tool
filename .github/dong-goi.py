@@ -1,0 +1,53 @@
+"""Gom tool, Python và thư viện vào coc-tool.zip, tải về giải nén là chạy, khỏi cài gì. GitHub tự chạy tệp này mỗi khi có bản mới.
+
+Muốn thử ở máy mình thì ghi thay đổi vào git trước, rồi: .venv\\Scripts\\python .github\\dong-goi.py <thư mục chưa có>
+"""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE, OUT = Path(__file__).parent.parent, Path(sys.argv[1]).resolve()
+BOX = OUT / "coc-tool"
+PY = BOX / "python"
+SITE = PY / "Lib" / "site-packages"
+BASE = Path(sys.base_prefix)
+SYSTEM = Path(os.environ["SystemRoot"], "System32")
+
+OUT.mkdir(parents=True)
+subprocess.run(["git", "archive", "--format=zip", "-o", OUT / "ma.zip", "HEAD"], cwd=HERE, check=True)   # đúng những tệp có trên GitHub, không kèm bài thử
+shutil.unpack_archive(OUT / "ma.zip", BOX)
+(OUT / "ma.zip").unlink()
+
+# Python: bỏ phần dành cho lập trình viên và thư viện cài riêng của máy đang đóng gói
+drop = {BASE: {"Doc", "Tools", "include", "libs", "Scripts", "NEWS.txt"},
+        BASE / "Lib": {"test", "idlelib", "ensurepip", "turtledemo", "pydoc_data", "lib2to3", "site-packages"}}
+shutil.copytree(BASE, PY, ignore=lambda folder, names: {"__pycache__"} | drop.get(Path(folder), set()))
+for name in ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"):   # máy mới cài Windows chưa có, đọc chữ cần tới
+    if not (PY / name).exists():
+        shutil.copy(SYSTEM / name, PY)
+
+subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-compile", "--target", SITE, "-r", HERE / "requirements.txt"], check=True)
+shutil.rmtree(SITE / "bin", ignore_errors=True)
+for f in SITE.glob("cv2/opencv_videoio_ffmpeg*.dll"):   # chỉ để đọc video, nặng 39 MB
+    f.unlink()
+
+# Chạy bằng đúng Python vừa gom, giấu mọi thứ khác của máy đi: dịch sẵn cho lần mở đầu khỏi chậm, rồi thử nạp hết và đọc một dòng chữ
+env = {"SystemRoot": os.environ["SystemRoot"], "PATH": str(SYSTEM), "PYTHONIOENCODING": "utf-8"} | {k: os.environ[k] for k in ("TEMP", "LOCALAPPDATA", "APPDATA", "USERPROFILE") if k in os.environ}
+run = [PY / "python.exe", "-E", "-s"]
+subprocess.run([*run, "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", PY / "Lib", BOX / "coc"], cwd=BOX, env=env, check=True)
+code = """
+import app, cv2, numpy, tkinter
+from coc.vision import Reader
+tkinter.Tcl()
+img = numpy.full((90, 420, 3), 255, numpy.uint8)
+cv2.putText(img, "COC Tool 2026", (15, 60), 0, 1.6, (0, 0, 0), 4)
+text = Reader().read(img)[0].text
+assert "2026" in text, text
+print("Chay duoc, doc ra:", text)
+"""
+subprocess.run([*run, "-c", code], cwd=BOX, env=env, check=True)
+
+shutil.make_archive(str(OUT / "coc-tool"), "zip", OUT, "coc-tool")
+print(f"{(OUT / 'coc-tool.zip').stat().st_size / 1e6:.0f} MB")

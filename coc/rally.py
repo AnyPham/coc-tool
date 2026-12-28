@@ -5,6 +5,7 @@ cái loa đó, có loa mới vào bản đồ. Trong lúc đang đánh ải thì
 """
 import re
 import time
+from itertools import cycle
 
 import cv2
 
@@ -46,6 +47,17 @@ def cards(words):
 def covered(x, y):
     """Chỗ này bị bảng xếp hạng hay các nút của bản đồ che, bấm vào là trúng nút đó."""
     return y < 230 or y > 1290 or x < 270 and y < 375 or x > 720 and y < 525 or x < 125 and y > 920 or x > 775 and y > 1170
+
+
+def hidden(words, img):
+    """Thẻ bị thẻ khác đè lên, chỉ còn thấy mấy số giây trong ô đen: [(x, y của mấy số đó)]. Số mạng hạ gục trên bản đồ không có ô đen."""
+    out = []
+    for w in words:
+        if re.fullmatch(r"\d{4}|[:：]?\d{1,2}", w.text.strip()) and not covered(w.x, w.y):
+            x, y = int(w.x), int(w.y)
+            if (img[y - 13:y + 13, x - 18:x + 18].max(axis=2) < 45).mean() > 0.55:   # ô giờ đo được từ 0,60, các số khác dưới 0,35
+                out.append((w.x, w.y))
+    return out
 
 
 class Rally:
@@ -111,24 +123,28 @@ class Rally:
             return "nhà"
         return None
 
+    def left(self, img):
+        """Còn mấy giây nữa đánh, ghi trên bảng tham gia. None nếu không phải bảng đó."""
+        m = re.search(r"(\d\d):(\d\d):(\d\d)", self.tool.reader.line(img[740:792, 395:545])[0])
+        return m and int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
+
     def button(self, img):
         """Chữ trên nút dưới của bảng tham gia, None nếu không phải bảng đó."""
-        timer = re.search(r"\d\d:\d\d:\d\d", self.tool.reader.line(img[740:792, 395:545])[0])
-        return self.tool.reader.line(img[1475:1535, 330:700])[0] if timer else None
+        return None if self.left(img) is None else self.tool.reader.line(img[1475:1535, 330:700])[0]
 
     def ready(self, img):
         """Còn xin vào được: nút dưới xanh lá, không ghi giá tiền. Xin rồi hay đủ người thì nút xám."""
         return green(img, 1465, 1545, 170, 870) > 0.5 and not is_money(self.button(img) or "")
 
-    def until(self, where, seconds, at=None):
-        """Chờ tới khi thấy màn where, giữa chừng cứ 3 giây lại bấm at nếu màn chưa đổi. Trả về ảnh hoặc None."""
-        begin, start, last = time.time(), None, 0
+    def until(self, where, seconds, *spots):
+        """Chờ tới khi thấy màn where, giữa chừng cứ 3 giây lại bấm một chỗ trong spots nếu màn chưa đổi. Trả về ảnh hoặc None."""
+        begin, start, last, spots = time.time(), None, 0, cycle(spots or [None])
         while time.time() < begin + seconds:
             img, now = self.look()
             if now == where:
                 return img
             start = start or now or "?"
-            if at and now == start and time.time() > last + 3:
+            if now == start and time.time() > last + 3 and (at := next(spots)):
                 self.tool.device.tap(*at)
                 last = time.time()
             self.tool.wait(0.4)
@@ -138,9 +154,8 @@ class Rally:
     def visit(self):
         if self.until("bản đồ vàng", 40, GOLD) is None:   # vào lần đầu trong ngày còn phải đóng mấy bảng tin
             return False
-        self.tool.go(ZOOM)   # thu nhỏ: căn cứ của mình về giữa màn, thẻ không bị bảng xếp hạng che
-        done = 0
-        for turn in range(8):
+        done, empty, small, peeked = 0, 0, False, False
+        for _ in range(10):
             img = self.until("bản đồ vàng", 15)
             if img is None:
                 return True
@@ -153,24 +168,37 @@ class Rally:
                 self.tool.log(f"   Có tổng tiến công nhưng chỉ còn {late[0][2]} giây, không kịp xin.")
                 self.known += [now + c[2] for c in late]
                 new, done = [c for c in new if c not in late], done + 1
-            if not new and not done and turn < 2:   # bản đồ mới mở, thẻ chưa hiện kịp
-                self.tool.wait(1.5)
+            free = [c for c in new if not covered(*c[:2])]
+            peek = [] if new or peeked else hidden(words, img)
+            if free or peek:
+                if free:
+                    x, y, left = free[0]
+                    self.join(now + left, (x, y), (x, y + 48))   # ảnh đại diện có khi bị thẻ khác đè, còn chỗ ghi giờ thì đang nhìn thấy
+                else:
+                    peeked = True
+                    self.join(None, peek[0])
+                done += 1
                 continue
             if not new:
-                return True
-            x, y, left = min(new, key=lambda c: covered(*c[:2]))
-            if covered(x, y):   # kéo bản đồ cho thẻ ra giữa rồi nhìn lại
+                if done or empty == 3:
+                    return True
+                empty += 1   # bản đồ mới mở, thẻ chưa hiện kịp
+            if new and small:   # kéo bản đồ cho thẻ ra giữa rồi nhìn lại
+                x, y, _ = new[0]
                 dx, dy = max(-300, min(300, 450 - x)), max(-300, min(300, 750 - y))
                 self.tool.device.swipe(450 - dx / 2, 1000 - dy / 2, 450 + dx / 2, 1000 + dy / 2, 500)
-                self.tool.wait(1)
-                continue
-            self.join(x, y, now + left)
-            done += 1
+            elif new or empty == 2:   # thu nhỏ: căn cứ của mình về giữa màn, thẻ không bị bảng xếp hạng che. Nhưng các thẻ lại đè lên nhau nên nhìn trước đã
+                self.tool.go(ZOOM)
+                small = True
+            self.tool.wait(1.5)
         return True
 
-    def join(self, x, y, end):
-        """Mở thẻ rồi bấm Tham Gia. Dù được hay không thì cũng nhớ là đã xử lý thẻ này."""
-        img = self.until("bảng", 8, (x, y))
+    def join(self, end, *spots):
+        """Mở thẻ rồi bấm Tham Gia. Dù được hay không thì cũng nhớ là đã xử lý thẻ này. end là giờ đánh, None nếu thẻ bị che không đọc được."""
+        img = self.until("bảng", 8, *spots)
+        if img is None and end is None:
+            return self.tool.log("   Có thẻ tổng tiến công bị thẻ khác che, bấm không mở được.")
+        end = end or time.time() + self.left(img)
         if img is None and not any(abs(end - t) < 8 for t in self.shy):   # bản đồ còn trôi nên bấm trượt: nhìn lại xem thẻ ở đâu rồi bấm lần nữa
             return self.shy.append(end)
         if img is None:

@@ -1,0 +1,30 @@
+# Mỗi lần có bản mới, GitHub tự gom tool kèm sẵn Python rồi đưa lên trang tải. Link tải trong README luôn trỏ tới bản mới nhất.
+name: Đóng gói
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: dong-goi
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  dong-goi:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python .github/dong-goi.py ra
+        env:
+          PYTHONIOENCODING: utf-8
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ban-${{ github.run_number }}" ra/coc-tool.zip --latest --target "$GITHUB_SHA" --title "Bản ${{ github.run_number }}" \
+            --notes "Tải coc-tool.zip, giải nén ra rồi bấm đúp chay.bat (bản Trung là chay-trung.bat). Không phải cài gì thêm."
+          # chỉ giữ 3 bản gần nhất
+          gh release list --limit 50 --json tagName --jq '.[3:][].tagName' | while read -r t; do gh release delete "$t" --cleanup-tag --yes; done

@@ -2,7 +2,6 @@
 import msvcrt
 import os
 import queue
-import re
 import sys
 import tempfile
 import threading
@@ -16,10 +15,11 @@ if "--trung" in sys.argv:   # chay-trung.bat, phải đặt trước khi nạp c
     os.environ["COC_BAN"] = "trung"
 
 from coc.ban import MARK, TRUNG
-from coc.device import Device, DeviceError
+from coc.device import Device, DeviceError, ld_index, mumu_index
 from coc.tools import TOOLS
 from coc.vision import Reader
 
+ctk.set_appearance_mode("dark")   # không thì máy để Windows giao diện sáng sẽ ra chữ đen trên nền xanh sẫm
 BG, CARD, LINE, YELLOW, RED = "#12291f", "#1b382d", "#3d6b57", "#f5bd2f", "#d9534f"
 DARK = "#2b2100"   # chữ trên nền vàng
 NO_DEVICE = "Chưa thấy giả lập"
@@ -30,7 +30,9 @@ LOG = Path(__file__).parent / f"nhat-ky{MARK}.txt"   # chép lại những gì h
 @contextmanager
 def only_one(serial):
     """Mỗi giả lập chỉ cho một cửa sổ điều khiển, hai cửa sổ cùng bấm là rối."""
-    with open(LOCKS / f"coc-tool-{re.sub('[^0-9A-Za-z]', '-', serial)}.lock", "w") as f:
+    mumu = mumu_index(serial)
+    name = f"ld-{ld_index(serial)}" if mumu is None else f"mumu-{mumu}"   # LDPlayer có khi được gọi bằng hai địa chỉ khác nhau
+    with open(LOCKS / f"coc-tool-{name}.lock", "w") as f:
         try:
             msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)   # đóng tệp hay tắt app là tự mở khóa
         except OSError:
@@ -42,7 +44,7 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__(fg_color=BG)
         self.title("COC Tool - bản Trung" if TRUNG else "COC Tool")
-        self.geometry("660x700+60+20")
+        self.geometry(f"660x700+{self.winfo_screenwidth() // 2 if TRUNG else 60}+20")   # mở cả hai bản thì hai cửa sổ nằm cạnh nhau
         self.minsize(620, 540)
         self.logs, self.thread, self.runner, self.halt, self.reader = queue.Queue(), None, None, False, None
         self.grid_columnconfigure(1, weight=1)
@@ -144,19 +146,21 @@ class App(ctk.CTk):
             pass
 
     def refresh(self):
+        """Chọn sẵn giả lập có game của bản này, vì có khi hai giả lập cùng mở, mỗi máy chơi một bản."""
         try:
-            found = Device.list()
+            fit = {serial: Device(serial).fit() for serial in Device.list()}
         except (DeviceError, OSError) as e:
-            found = []
+            fit = {}
             self.say(str(e))
+        found = sorted(fit, key=fit.get, reverse=True)
         self.device.configure(values=found)
-        self.device.set(found[0] if found else NO_DEVICE)
+        self.device.set(found[0] if found and fit[found[0]] else NO_DEVICE)
 
     def start(self):
-        if self.device.get() == NO_DEVICE:
+        if self.device.get() == NO_DEVICE or not Device(self.device.get()).fit():   # giả lập tắt rồi, hay chỗ đó giờ là máy khác
             self.refresh()
         if self.device.get() == NO_DEVICE:
-            return self.say("Mở giả lập và bật ADB, rồi bấm Làm mới.")
+            return self.say(f"Chưa thấy giả lập nào có game bản {'Trung' if TRUNG else 'Việt'}. Mở giả lập đó, bật ADB rồi bấm Bắt đầu lại.")
         try:
             values = self.values()
         except ValueError as e:

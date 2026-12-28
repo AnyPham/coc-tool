@@ -304,11 +304,22 @@ def test_mot_doi_hinh_dung_cho_nhieu_ai():
     assert got["21-76"][0]["team"] == [["Rockwu", 3, 1, 1]]
 
 
+@pytest.mark.parametrize("front, want", [(climb.GAME, False), (None, False), ("com.android.launcher3", True)])
+def test_game_khong_o_truoc_man_hinh(front, want):
+    assert climb.away(type("", (), {"front": lambda self: front})()) == want
+
+
+def test_gia_lap_dang_mo_game_ban_kia_thi_dung():
+    with pytest.raises(climb.Stop, match="game bản Trung"):
+        climb.away(type("", (), {"front": lambda self: climb.OTHER})())
+
+
 def test_qua_ai_thi_xoa_doi_hinh_khong_con_dung():
-    for name in ("chuong-21", "chuong-22", "chuong-23", "khac-21-79", "khac-22-1", "khac-22-2", "da-hoc"):
+    trung = {"chuong-21-trung", "khac-21-5-trung"}   # bản Trung có thể đang chạy cùng lúc ở ải khác
+    for name in ("chuong-21", "chuong-22", "chuong-23", "khac-21-79", "khac-22-1", "khac-22-2", "da-hoc", *trung):
         (formation.HERE / f"{name}.json").write_text("{}")
     formation.forget("22-1")
-    assert {f.stem for f in formation.HERE.glob("*.json")} == {"chuong-22", "chuong-23", "khac-22-2", "da-hoc"}
+    assert {f.stem for f in formation.HERE.glob("*.json")} == {"chuong-22", "chuong-23", "khac-22-2", "da-hoc"} | trung
 
 
 # ---- đánh ----

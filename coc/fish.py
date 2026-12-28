@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from .ban import keys
-from .climb import CLOSE, GAME, SIZE, system_notice
+from .climb import CLOSE, GAME, SIZE, away, system_notice
 from .engine import Stop, green_button
 from .learn import CROSS, GO_ON, Escape
 from .vision import Word, find, plain
@@ -494,7 +494,7 @@ class Fisher:
             return self.rescue()
         if quiet > 8 and now > self.peek:
             self.inside, self.peek = False, now + 10
-            if self.device.front() not in (GAME, None):
+            if away(self.device):
                 self.log("Game chưa mở, tool tự mở.")
                 self.device.open(GAME)
                 self.peek += self.escape.opening()

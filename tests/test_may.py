@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from coc import device
+from coc import ban, device
 from coc.vision import picture
 
 UP = np.random.default_rng(1).integers(0, 255, (1600, 900, 3), np.uint8)   # ảnh đúng chiều
@@ -66,6 +66,41 @@ def test_mumu_chup_dung_chieu_va_noi_lai_khi_mumu_tat(monkeypatch):
     assert (g.shot() == UP).all()
     dll.on = False
     assert g.shot() is None and g.shot() is None and dll.closed == 1 and not device.MumuGrabber.links
+
+
+@pytest.mark.parametrize("open_ports, shown, machines, want", [
+    ({("127.0.0.1", 16384)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {}, ["127.0.0.1:16384"]),   # chỉ mở MuMu mà ADB báo hai máy
+    ({("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M", "emulator-5554": "M"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
+    ({("127.0.0.1", 16384), ("127.0.0.2", 5555)}, {"127.0.0.1:16384": "M", "emulator-5554": "L"}, {"127.0.0.2:5555": "L"}, ["127.0.0.1:16384", "127.0.0.2:5555"]),
+    (set(), {"emulator-5554": "L", "emulator-5556": "K"}, {}, ["emulator-5554", "emulator-5556"])])       # không mở MuMu thì như cũ
+def test_mo_ca_mumu_va_ldplayer_thi_khong_lan_may(monkeypatch, open_ports, shown, machines, want):
+    """28/12: MuMu nghe luôn ở cổng 5555 của LDPlayer, nên emulator-5554 lúc là máy này, lúc là máy kia."""
+    now, asked = dict(shown), []
+
+    def run(cmd, **k):
+        asked.append(cmd[1:])
+        if cmd[1] == "connect" and cmd[2] in machines:
+            now[cmd[2]] = machines[cmd[2]]
+        out = "".join(f"{s}\tdevice\n" for s in now) if cmd[1] == "devices" else now[cmd[2]] if cmd[1] == "-s" else ""
+        return type("", (), {"stdout": out})
+    monkeypatch.setattr(device.subprocess, "run", run)
+    monkeypatch.setattr(device, "find_mumu", lambda: "C:/MuMu")
+    monkeypatch.setattr(device, "_open", lambda port, host="127.0.0.1": (host, port) in open_ports)
+    assert sorted(device.Device.list("adb")) == want
+    assert open_ports or asked == [["devices"]]
+
+
+@pytest.mark.parametrize("front, packages, fit", [
+    (ban.GAME, "", 2), (ban.OTHER, ban.GAME, 0),   # đang mở game bản này, đang chơi bản kia
+    ("com.android.launcher3", ban.GAME, 1), (None, ban.OTHER, 0), (device.DeviceError("đang khởi động"), ban.GAME, 0)])
+def test_gia_lap_co_hop_voi_ban_dang_choi(monkeypatch, front, packages, fit):
+    def look(self):
+        if isinstance(front, Exception):
+            raise front
+        return front
+    monkeypatch.setattr(device.Device, "front", look)
+    monkeypatch.setattr(device.Device, "_run", lambda self, *a: f"package:{packages}\n".encode())
+    assert device.Device("127.0.0.1:16384", "adb").fit() == fit
 
 
 def test_doc_anh_trong_thu_muc_ten_co_dau(tmp_path):

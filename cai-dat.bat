@@ -6,9 +6,13 @@ set "HOME312=%LocalAppData%\Programs\Python\Python312\python.exe"
 py -3.12 -c "import tkinter" >nul 2>nul && set "PY=py -3.12"
 if not defined PY if exist "%HOME312%" set PY="%HOME312%"
 if not defined PY (
-    echo May nay chua co Python 3.12. Bam phim bat ky de cai bang winget cua Windows, hoac dong cua so nay de thoi.
+    echo May nay chua co Python 3.12. Bam phim bat ky de tai tu python.org va cai, hoac dong cua so nay de thoi.
     pause >nul
-    call winget install -e --id Python.Python.3.12 --scope user --accept-source-agreements --accept-package-agreements
+    echo Dang tai Python, 27 MB...
+    curl -fL -o "%TEMP%\python-3.12.10.exe" https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe
+    echo Dang cai Python, chung mot phut...
+    if exist "%TEMP%\python-3.12.10.exe" start /wait "" "%TEMP%\python-3.12.10.exe" /quiet InstallAllUsers=0 Include_launcher=0 Include_test=0
+    del "%TEMP%\python-3.12.10.exe" 2>nul
 )
 if not defined PY if exist "%HOME312%" set PY="%HOME312%"
 if not defined PY goto thieu
@@ -19,7 +23,8 @@ echo Xong.
 exit /b 0
 
 :thieu
-echo Khong cai duoc Python. Ban tai Python 3.12 o python.org, cai xong thi mo lai.
+echo Khong tu cai duoc Python. Trinh duyet se tai bo cai ve, ban mo len, bam Install Now, xong thi mo lai tool.
+start "" https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe
 pause
 exit /b 1
 

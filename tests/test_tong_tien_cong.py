@@ -9,7 +9,7 @@ import cv2
 import pytest
 
 from coc import climb, learn, rally
-from coc.rally import EMPTY, GOLD, JOIN, Rally, Watcher, cards, horn
+from coc.rally import EMPTY, GOLD, JOIN, ZOOM, Rally, Watcher, cards, hidden, horn
 from coc.vision import Reader
 
 HERE = Path(__file__).parent.parent
@@ -29,7 +29,8 @@ def anh():
                                           "ban-do-vang", "bao-cao", "tin-ngay")}
     out |= {"bảng": real("trung-tong-bang"), "bảng đã xin": real("viet-tong-bang-da-xin"), "loa": out["nha"].copy(),
             "thẻ": real("viet-tong-moi"), "thẻ đã xin": real("viet-tong-the-da-xin"),
-            "tổng xong": real("viet-tong-xong"), "thẻ sát giờ": real("viet-tong-the-sat-gio")}
+            "tổng xong": real("viet-tong-xong"), "thẻ sát giờ": real("viet-tong-the-sat-gio"),
+            "thẻ kề nhau": real("viet-tong-the-canh-nhau"), "thẻ bị đè": real("viet-tong-the-bi-de")}
     out["loa"][1370:1510, 270:380] = real("trung-nha-loa")[1370:1510, 270:380]
     return out
 
@@ -50,16 +51,29 @@ class May:
         self.at = next((to for (at, tx, ty), to in self.moves.items() if at == self.at and abs(tx - x) < 40 and abs(ty - y) < 40), self.at)
 
 
+@pytest.fixture
+def clock(monkeypatch):
+    """Đồng hồ giả, chỉ nhích khi tool chờ, để bài thử khỏi chờ thật."""
+    now = [1e9]
+    fake = type("", (), {"time": staticmethod(lambda: now[0]), "strftime": staticmethod(time.strftime)})
+    monkeypatch.setattr(climb, "time", fake)
+    monkeypatch.setattr(rally, "time", fake)
+    monkeypatch.setattr(learn.Escape.__init__, "__defaults__", (None, fake.time))
+    return now
+
+
 def test_viet_nhin_dung_man(anh, reader):
     c = climb.Climber(None, reader, print)
     c.rally = Rally(c)
     assert {n: c.where(i) for n, i in anh.items() if "ả" not in n} == {
         "nha": "nhà", "nha-danh": "nhà", "nha-thua": "nhà", "nha-trum": "nhà", "loa": "nhà", "xep-auto-tat": "xếp", "xep-auto-bat": "xếp", "tran-auto": "đánh",
-        "ban-do-vang": "bản đồ vàng", "thẻ": "bản đồ vàng", "thẻ đã xin": "bản đồ vàng", "thẻ sát giờ": "bản đồ vàng", "tổng xong": "tổng xong", "bao-cao": None, "tin-ngay": None}
+        "ban-do-vang": "bản đồ vàng", "thẻ": "bản đồ vàng", "thẻ đã xin": "bản đồ vàng", "thẻ sát giờ": "bản đồ vàng", "thẻ kề nhau": "bản đồ vàng",
+        "thẻ bị đè": "bản đồ vàng", "tổng xong": "tổng xong", "bao-cao": None, "tin-ngay": None}
     assert [c.rally.mini(anh[n]) for n in ("nha", "nha-danh", "nha-thua", "nha-trum")] == [None, "33-13", "thua", "trùm"]
     assert [horn(anh[n]) for n in ("loa", "nha", "nha-danh", "nha-thua")] == [True, False, False, False]
     assert not climb.auto_on(anh["xep-auto-tat"]) and climb.auto_on(anh["xep-auto-bat"])
     assert [len(cards(reader.read(anh[n]))) for n in ("thẻ", "thẻ đã xin", "ban-do-vang")] == [1, 0, 0]
+    assert [len(hidden(reader.read(anh[n]), anh[n])) for n in ("thẻ bị đè", "thẻ kề nhau", "thẻ", "thẻ đã xin", "thẻ sát giờ", "ban-do-vang")] == [1, 0, 0, 0, 0, 0]
     assert c.rally.ready(anh["bảng"]) and not c.rally.ready(anh["bảng đã xin"])
 
 
@@ -89,14 +103,33 @@ def test_viet_the_sat_gio_thi_quay_ra_luon(anh, reader):
     assert (w.rally.joined, w.rally.failed) == (0, 0) and "chỉ còn 29 giây, không kịp xin" in said[-1], said
 
 
+def test_viet_thay_ro_the_thi_xin_luon_khong_thu_nho(anh, reader):
+    """28/12 lúc 22:05: vào bản đồ thấy rõ thẻ còn 1 phút 53 giây, tool thu nhỏ trước nên hai thẻ đang đánh đè lên nó, không xin được."""
+    (x, y, left), = cards(reader.read(anh["thẻ kề nhau"]))
+    may = May(anh, "loa", {("loa", *GOLD): "thẻ kề nhau", ("thẻ kề nhau", *ZOOM): "thẻ bị đè", ("thẻ kề nhau", x, y): "bảng", ("bảng", *JOIN): "bảng đã xin",
+                           ("bảng đã xin", 70, 1505): "ban-do-vang", ("ban-do-vang", *climb.CLOSE): "nha"})
+    w = Watcher(may, reader, (said := []).append)
+    w.wait = lambda seconds: w.check()
+    w.step(may.screenshot())
+    assert left == 113 and may.at == "nha" and w.rally.joined == 1 and ZOOM not in may.taps, (left, may.at, may.taps, said)
+
+
+@pytest.mark.parametrize("opens", [True, False])
+def test_viet_the_bi_de_thi_bam_cho_con_thay(anh, reader, clock, opens):
+    """Chỉ còn thấy hai số giây của thẻ: bấm vào đó, mỗi lần vào bản đồ chỉ thử một lần."""
+    (x, y), = hidden(reader.read(anh["thẻ bị đè"]), anh["thẻ bị đè"])
+    may = May(anh, "loa", {("loa", *GOLD): "ban-do-vang", ("ban-do-vang", *ZOOM): "thẻ bị đè", ("bảng", *JOIN): "bảng đã xin", ("bảng đã xin", 70, 1505): "thẻ bị đè",
+                           ("thẻ bị đè", *climb.CLOSE): "nha"} | ({("thẻ bị đè", x, y): "bảng"} if opens else {}))
+    w = Watcher(may, reader, (said := []).append)
+    w.wait = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    w.step(may.screenshot())
+    assert may.at == "nha" and w.rally.joined == opens and ("bấm không mở được" in said[-1]) != opens, (may.at, may.taps, said)
+
+
 @pytest.mark.parametrize("found", [True, False])
-def test_viet_bam_truot_the_thi_nhin_lai_roi_bam_lan_nua(anh, reader, monkeypatch, found):
+def test_viet_bam_truot_the_thi_nhin_lai_roi_bam_lan_nua(anh, reader, monkeypatch, clock, found):
     """28/12 ba lần bấm thẻ mà bảng không mở. Bản đồ còn trôi thì thẻ đã sang chỗ khác: nhìn lại rồi bấm chỗ mới."""
-    now = [1e9]
-    clock = type("", (), {"time": staticmethod(lambda: now[0]), "strftime": staticmethod(time.strftime)})
-    monkeypatch.setattr(climb, "time", clock)
-    monkeypatch.setattr(rally, "time", clock)
-    monkeypatch.setattr(learn.Escape.__init__, "__defaults__", (None, clock.time))
+    now = clock
     monkeypatch.setattr(rally, "cards", lambda words: [(x, y, left - int(now[0] - 1e9)) for x, y, left in cards(words)])   # ảnh đứng yên, cho đồng hồ của thẻ chạy
     (x, y, _), = cards(reader.read(anh["thẻ"]))
     x, y, gone = int(x), int(y), anh["thẻ"].copy()

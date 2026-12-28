@@ -14,7 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .ban import TRUNG
+from .ban import GAME, OTHER, TRUNG
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -77,10 +77,15 @@ def mumu_index(serial):
     return (port - MUMU_PORT) // 32 if port >= MUMU_PORT else None
 
 
-def _open(port):
+def ld_index(serial):
+    """Số thứ tự máy LDPlayer của một địa chỉ ADB: emulator-5554, 127.0.0.1:5555 và 127.0.0.2:5555 đều là máy số 0."""
+    return (int(re.search(r"\d+$", serial)[0]) - 5554) // 2
+
+
+def _open(port, host="127.0.0.1"):
     with socket.socket() as s:
         s.settimeout(0.3)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+        return s.connect_ex((host, port)) == 0
 
 
 @lru_cache(maxsize=None)
@@ -100,7 +105,7 @@ class Grabber:
     TURN = {90: cv2.ROTATE_90_COUNTERCLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_CLOCKWISE}
 
     def __init__(self, folder, serial, turn):
-        index = (int(re.search(r"\d+$", serial)[0]) - 5554) // 2   # emulator-5554 và 127.0.0.1:5555 đều là máy số 0
+        index = ld_index(serial)
         out = subprocess.run([folder / "ldconsole.exe", "list2"], capture_output=True, timeout=15, creationflags=NO_WINDOW)
         rows = [line.split(",") for line in out.stdout.decode("utf-8", "replace").splitlines()]
         pid, _, width, height, _ = map(int, next(row for row in rows if row[0] == str(index))[-5:])
@@ -155,13 +160,36 @@ class Device:
 
     @staticmethod
     def list(adb=None):
+        """Địa chỉ ADB của các giả lập đang mở, mỗi máy một địa chỉ."""
         adb = adb or find_adb()
-        for port in (range(MUMU_PORT, MUMU_PORT + 4 * 32, 32) if find_mumu() else ()):   # MuMu không tự hiện, phải gọi nối
-            if _open(port):
-                subprocess.run([adb, "connect", f"127.0.0.1:{port}"], capture_output=True, timeout=15, creationflags=NO_WINDOW)
-        out = subprocess.run([adb, "devices"], capture_output=True, text=True,
-                             timeout=15, creationflags=NO_WINDOW).stdout
-        return [l.split("\t")[0] for l in out.splitlines() if l.endswith("\tdevice")]
+
+        def call(*args):
+            return subprocess.run([adb, *args], capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW).stdout
+
+        def ready():
+            return [l.split("\t")[0] for l in call("devices").splitlines() if l.endswith("\tdevice")]
+
+        mumu = [port for port in (range(MUMU_PORT, MUMU_PORT + 4 * 32, 32) if find_mumu() else ()) if _open(port)]
+        for port in mumu:   # MuMu không tự hiện, phải gọi nối
+            call("connect", f"127.0.0.1:{port}")
+        found = ready()
+        if mumu:
+            # MuMu nghe cả ở 127.0.0.1:5555 là chỗ của LDPlayer, nên emulator-5554 lúc là LDPlayer, lúc lại là MuMu.
+            # LDPlayer nghe ở mọi địa chỉ, gọi nó qua 127.0.0.2 thì không lẫn được.
+            ports = [int(s[9:]) + 1 for s in found if s.startswith("emulator-")]
+            sure = {f"127.0.0.2:{port}" for port in ports if _open(port, "127.0.0.2")}
+            for serial in sure:
+                call("connect", serial)
+            for _ in range(8):   # vừa nối xong còn báo offline một chút
+                found = ready()
+                if sure <= set(found):
+                    break
+                time.sleep(0.4)
+            boots = {}   # mã của lần khởi động: hai địa chỉ cùng mã là một máy, giữ địa chỉ chắc chắn
+            for serial in sorted(found, key=lambda s: s.startswith("emulator-")):
+                boots.setdefault(call("-s", serial, "shell", "cat /proc/sys/kernel/random/boot_id"), serial)
+            found = [*boots.values()]
+        return found
 
     def _run(self, *args):
         try:
@@ -222,6 +250,18 @@ class Device:
         """Tên gói của app đang mở trên màn hình, None nếu chưa rõ."""
         m = re.search(r"mCurrentFocus=.* ([\w.]+)/", self._run("shell", "dumpsys window | grep mCurrentFocus").decode("utf-8", "replace"))
         return m and m[1]
+
+    def fit(self):
+        """Giả lập này hợp với bản game đang chơi tới đâu: 2 là đang mở game đó, 1 là có cài mà chưa mở, 0 là đừng chọn."""
+        try:
+            front = self.front()
+            if front == GAME:
+                return 2
+            if front == OTHER or TRUNG and mumu_index(self.serial) is None:   # đang chơi bản kia; bản Trung mở trên LDPlayer là sập
+                return 0
+            return int(GAME in self._run("shell", "pm", "list", "packages", GAME).decode("utf-8", "replace"))
+        except DeviceError:   # máy đang khởi động, chưa trả lời được
+            return 0
 
     def open(self, package):
         """Mở app. Trả về True nếu app vẫn đang chạy ngầm, chỉ bị đẩy ra ngoài."""

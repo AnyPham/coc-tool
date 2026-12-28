@@ -70,6 +70,12 @@ for tool in TOOLS:
         tool.make(None, None, print, v)
 watch = {k: n for k, _, n, *_ in TOOLS[0].numbers} | {"watch": True, "protect": True}
 assert not TOOLS[0].make(None, None, print, watch).live
+
+# hai giả lập cùng mở, máy nào cũng cài game Trung: lấy MuMu, vì trên LDPlayer game Trung bị sập. Đang mở game rồi thì máy nào cũng được
+D = app.Device
+D._run = lambda self, *a: f"package:{ban.OTHER}\npackage:{ban.GAME}\n".encode()
+fit = lambda front: (setattr(D, "front", lambda self: front), [D(s, "adb").fit() for s in ("127.0.0.1:16384", "emulator-5554")])[1]
+assert ban.OTHER == "com.farlightgames.pgame.gp.vn" and [fit(f) for f in ("com.android.launcher3", ban.GAME, ban.OTHER)] == [[1, 0], [2, 2], [0, 0]]
 w = app.App.__new__(app.App)
 print("XONG")
 '''

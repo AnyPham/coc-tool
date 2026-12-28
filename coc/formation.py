@@ -6,6 +6,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from .ban import MARK
+
 SITE = "https://critterformations.com"
 HERE = Path(__file__).parent.parent / "doi-hinh"
 
@@ -31,7 +33,7 @@ def parse(page):
 
 
 def chapter(n, days=7):
-    f = HERE / f"chuong-{n}.json"
+    f = HERE / f"chuong-{n}{MARK}.json"
     if f.exists() and time.time() - f.stat().st_mtime < days * 86400:
         return json.loads(f.read_text("utf-8"))
     try:
@@ -53,16 +55,16 @@ def chapter(n, days=7):
 
 def forget(stage):
     """Qua ải rồi thì xóa đội hình đã tải của ải đó và các ải trước, chỉ giữ thứ còn dùng."""
-    done = [int(n) for n in stage.split("-")]
-    for f in (*HERE.glob("khac-*.json"), *HERE.glob("chuong-*.json")):
-        last = [int(n) for n in f.stem.split("-")[1:]] + [99]   # tệp của cả chương thì tính là ải cuối chương
-        if last[:2] <= done:
+    done = tuple(int(n) for n in stage.split("-"))
+    for f in HERE.glob("*.json"):
+        m = re.fullmatch(rf"(?:chuong|khac)-(\d+)-?(\d*){MARK}", f.stem)   # bản kia có thể đang chạy ở ải khác, đừng xóa tệp của nó
+        if m and (int(m[1]), int(m[2] or 99)) <= done:   # tệp của cả chương thì tính là ải cuối chương
             f.unlink()
 
 
 def others(stage):
     """Đội hình khác của ải trên tatariwiki.com, cùng kiểu với chapter()."""
-    f = HERE / f"khac-{stage}.json"
+    f = HERE / f"khac-{stage}{MARK}.json"
     if f.exists():
         return json.loads(f.read_text("utf-8"))
     req = urllib.request.Request("https://tatariwiki.com/campaign/" + stage.replace("-", "/"), headers={"User-Agent": "Mozilla/5.0"})

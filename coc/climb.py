@@ -10,7 +10,7 @@ import time
 import cv2
 
 from . import arrange, formation, guess
-from .ban import GAME, MARK, TRUNG, keys
+from .ban import GAME, MARK, OTHER, TRUNG, keys
 from .engine import Stop
 from .learn import CROSS, Escape, Trouble, corner
 from .vision import Word, find, plain
@@ -82,6 +82,14 @@ def save(path, data):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data), "utf-8")
     tmp.replace(path)
+
+
+def away(device):
+    """Game không ở trước màn hình. Đang mở game bản kia thì dừng hẳn, vì giả lập đó là của tool kia."""
+    front = device.front()
+    if front == OTHER:
+        raise Stop(f"Giả lập này đang mở game bản {'Việt' if TRUNG else 'Trung'} nên tool dừng để khỏi bấm nhầm. Bấm Bắt đầu lại thì tool tự tìm đúng giả lập.")
+    return front not in (GAME, None)   # None là app đang mở dở
 
 
 def system_notice(tool, img):
@@ -368,7 +376,7 @@ class Climber:
         quiet = now - self.seen
         if (quiet > STRANGE or not upright) and now > self.peek:
             self.peek = now + 10
-            if self.device.front() not in (GAME, None):   # None là app đang mở dở
+            if away(self.device):
                 self.log("Game chưa mở, tool tự mở.")
                 if not self.device.open(GAME):   # mở lại từ đầu nên trận đang đánh không còn
                     self.fight, self.expect, self.hand.last = None, None, None

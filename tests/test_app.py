@@ -13,11 +13,13 @@ from coc.tools import TOOLS, Tool
 
 @pytest.fixture(scope="module")
 def window():
-    app.Device.list = staticmethod(lambda adb=None: ["emulator-5554"])
-    w = app.App()
-    w.withdraw()
-    yield w
-    w.destroy()
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(app.Device, "list", staticmethod(lambda adb=None: ["emulator-5554"]))
+        m.setattr(app.Device, "fit", lambda self: 1)
+        w = app.App()
+        w.withdraw()
+        yield w
+        w.destroy()
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +75,7 @@ def test_bat_dau_va_dung(window, monkeypatch):
             self.off.set()
 
     monkeypatch.setattr(app, "Reader", lambda: None)
-    monkeypatch.setattr(app, "Device", lambda serial: None)
+    monkeypatch.setattr(app, "Device", lambda serial: type("", (), {"fit": lambda self: 1})())
     window.tool = Tool("Chạy ải", "", lambda device, reader, log, v: Fake(log))
     window.start()
     wait(window, lambda: "đang chạy" in window.out.get("1.0", "end"))
@@ -91,8 +93,35 @@ def test_hai_cua_so_khong_cung_chay_mot_gia_lap(window, monkeypatch):
         window.start()
         wait(window, lambda: window.thread is None)
     assert "đang có cửa sổ COC Tool khác chạy" in window.out.get("1.0", "end")
-    with app.only_one("emulator-5554"), app.only_one("emulator-5556"):
-        pass   # nhả ra rồi thì chạy lại được, máy khác không bị chặn
+    with app.only_one("emulator-5554"), app.only_one("emulator-5556"), app.only_one("127.0.0.1:16384"):
+        with pytest.raises(RuntimeError), app.only_one("127.0.0.2:5555"):   # vẫn là máy emulator-5554, chỉ gọi bằng địa chỉ khác
+            pass   # nhả ra rồi thì chạy lại được, máy khác không bị chặn
+
+
+@pytest.mark.parametrize("fit, chosen", [
+    ({"127.0.0.1:16384": 0, "emulator-5554": 1}, "emulator-5554"),    # MuMu đang chơi bản Trung
+    ({"emulator-5554": 1, "emulator-5556": 2}, "emulator-5556"),      # máy đang mở game thì lấy trước
+    ({"127.0.0.1:16384": 0}, app.NO_DEVICE), ({}, app.NO_DEVICE)])
+def test_hai_gia_lap_cung_mo_thi_chon_may_co_game_ban_nay(window, monkeypatch, fit, chosen):
+    monkeypatch.setattr(app.Device, "list", staticmethod(lambda adb=None: list(fit)))
+    monkeypatch.setattr(app.Device, "fit", lambda self: fit[self.serial])
+    window.refresh()
+    assert window.device.get() == chosen and set(window.device.cget("values")) == set(fit)   # máy kia vẫn chọn tay được
+    if chosen == app.NO_DEVICE:   # chưa mở giả lập nào thì bấm Bắt đầu chỉ nhắc, mở rồi bấm lại là tự thấy
+        window.start()
+        assert window.thread is None and "Chưa thấy giả lập nào có game bản Việt" in window.out.get("1.0", "end")
+        fit["emulator-5554"] = 1
+        monkeypatch.setattr(window, "work", lambda *a: None)
+        window.start()
+        wait(window, lambda: window.thread is None)
+        assert window.device.get() == "emulator-5554"
+
+
+def test_may_de_giao_dien_sang_van_doc_duoc_chu():
+    """28/12: máy khác để Windows giao diện sáng nên chữ thành màu đen, chìm vào nền xanh sẫm."""
+    code = "import darkdetect; darkdetect.theme = lambda: 'Light'; import app; print(app.ctk.get_appearance_mode())"
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(app.__file__).parent, capture_output=True, text=True)
+    assert out.stdout.split() == ["Dark"], out.stderr
 
 
 def test_khong_giu_thua_bo_nho():
