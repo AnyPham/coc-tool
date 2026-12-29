@@ -574,6 +574,7 @@ class Device:
     def hit(self, x, y):
         """Bấm ngay, khỏi hỏi app nào đang mở: lúc canh kéo cá, trễ một chút là trượt, mà ảnh vừa nhìn đã cho biết đang ở trong game.
         Không chờ lệnh chạy xong, vì Android 9 mất 0,2 đến 0,4 giây một cú bấm: trả về lệnh đang chạy. MuMu thì chạm thẳng, khỏi qua ADB."""
+        x, y = beside(x, y)
         if self._direct() and self.grabber.touch(int(x), int(y)):
             return Done()
         return subprocess.Popen([self.adb, "-s", self.serial, "shell", "input", "tap", str(int(x)), str(int(y))], stdin=subprocess.DEVNULL,

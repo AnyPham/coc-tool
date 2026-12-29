@@ -459,7 +459,7 @@ def test_song_song_ma_khong_qua_duoc_ai_thi_van_canh_tong_tien_cong(clock):
         if len(c.played) > 3 and clock.t > c.resting - 60:
             c.stop()
     c.device.tap, c.wait = press, lambda seconds: c.check() or clock.sleep(seconds)
-    c.rally = type("", (), {"turn": lambda self, img: turn(img), "mini": lambda self, img: "thua", "CALM": 4, "joined": 0})()
+    c.rally = type("", (), {"turn": lambda self, img: turn(img), "mini": lambda self, img: "thua", "guard": lambda self, seconds: c.wait(4), "total": lambda self: "xin vào 0 tổng tiến công"})()
     c.run()
     calm = [t for fights, t in watched if fights == 3]
     assert len(c.played) == 6 and calm[-1] - calm[0] > climb.REST - 60 and max(b - a for a, b in zip(calm, calm[1:])) < 20
@@ -769,7 +769,7 @@ def test_ket_o_man_la_thi_thu_cach_nhe_roi_moi_tat_game_mo_lai(clock):
     game = Stuck()
     c = climb.Climber(game, game, log=(lines := []).append)
     c.wait, c.where = clock.sleep, lambda img: game.at if game.at == "nhà" else None
-    c.rally = type("", (), {"turn": lambda self, img: c.stop(), "mini": lambda self, img: None, "CALM": 4, "joined": 0})()
+    c.rally = type("", (), {"turn": lambda self, img: c.stop(), "mini": lambda self, img: None, "guard": lambda self, seconds: c.wait(4), "total": lambda self: "xin vào 0 tổng tiến công"})()
     begin = clock.t
     c.run()
     assert set(game.taps) - {climb.HOME} == {learn.BLANK, learn.EDGE} and game.closed == game.opened == 1, (game.taps, lines)
@@ -781,7 +781,7 @@ def test_nut_quen_ma_bam_mai_khong_an_thi_tim_loi_khac(clock):
     game = Stuck("thua", {"thua": ([Word("Thất Bại", 450, 380), Word("Thống Kê Trận", 450, 500), Word("Đóng", 450, 1300)], {(450, 1300): "nhà"})})
     c = climb.Climber(game, game, log=(lines := []).append)
     c.wait, c.where = clock.sleep, lambda img: game.at
-    c.rally = type("", (), {"turn": lambda self, img: c.stop(), "mini": lambda self, img: None, "CALM": 4, "joined": 0})()
+    c.rally = type("", (), {"turn": lambda self, img: c.stop(), "mini": lambda self, img: None, "guard": lambda self, seconds: c.wait(4), "total": lambda self: "xin vào 0 tổng tiến công"})()
     c.run()
     assert game.at == "nhà" and game.taps[:21] == [climb.RETRY] * 20 + [(450, 1300)], (game.taps, lines)
 
@@ -799,12 +799,13 @@ def test_mo_lai_game_thi_man_tung_ket_lai_la_man_quen():
     assert c.known(None) == "nhà"
 
 
-def test_chay_vong_vong_khong_danh_duoc_tran_nao_thi_tu_chua(clock):
+def test_chay_vong_vong_khong_danh_duoc_tran_nao_thi_tu_chua(clock, monkeypatch):
     """Màn nào cũng quen, bấm cũng ăn, mà cứ quay vòng: mười phút không đánh được trận nào thì chữa, chữa mãi không được mới dừng."""
+    monkeypatch.setattr(learn, "NAPS", learn.NAPS[:12])
     game = Stuck("màn chính")
     c = climb.Climber(game, game, log=(lines := []).append)
     c.wait, c.where = clock.sleep, lambda img: game.at
-    c.go = lambda at: (setattr(game, "at", "bản đồ" if game.at == "màn chính" else "màn chính"), clock.sleep(5))
+    c.go = lambda at, rest=1.2: (setattr(game, "at", "bản đồ" if game.at == "màn chính" else "màn chính"), clock.sleep(5))
     begin = clock.t
     c.run()
     assert "mãi không đánh được trận nào" in lines[0] and "nhìn lại từ đầu" in lines[0] and game.closed > 1, lines[:3]
@@ -881,7 +882,7 @@ def test_it_hon_15_con_thi_bam_xac_nhan_roi_cho_vao_tran(reader):
     assert first == climb.FIGHT and 560 < x < 760 and 890 < y < 970
 
 
-@pytest.mark.parametrize("times, done", [(3, 1), (99, 0)])
+@pytest.mark.parametrize("times, done", [(3, 1), (99, 1), (4000, 0)])   # 30/12: đứng hình cả tiếng vẫn đánh tiếp, chừng một ngày mới dừng
 @pytest.mark.parametrize("fault", [DeviceError, MemoryError, lambda text: RuntimeError(f"{text} Failed to allocate memory for requested buffer")])
 def test_gia_lap_dung_hinh_hay_het_bo_nho_thi_thu_lai(fault, times, done):
     game = Play(["thắng"])

@@ -300,9 +300,9 @@ class Phone:
         self.shell([])
         self.press(x, y, True, view)
 
-    def hit(self, x, y):
+    def hit(self, x, y, view=None):
         """Bấm ngay, khỏi hỏi app nào đang mở, không chờ bấm xong."""
-        return self.press(x, y, False)
+        return self.press(x, y, False, view)
 
     def swipe(self, x1, y1, x2, y2, ms=700):
         """Kéo hay cuộn trong một khúc của màn hình: hai đầu đổi chỗ như nhau."""
@@ -384,7 +384,8 @@ def play(hands, bar, name, values):
             ocr = Ocr(model(hands, "det"), model(hands, "rec"), hands.letters().splitlines())
             count, took = quickest(hands, ocr)
             reader, speed = Reader(ocr), f"đọc một dòng chữ mất {1000 * took:.0f} mili giây, dùng {count} luồng"
-        phone.job = job = next(t for t in TOOLS if t.name == name).make(phone, reader, hands.say, json.loads(values))
+        tool = next(t for t in TOOLS if t.name == name)
+        phone.job = job = tool.make(phone, reader, hands.say, tool.usual() | json.loads(values))   # vừa vá xong mà app còn đưa danh sách ô cũ thì ô mới lấy số có sẵn
         if getattr(job, "escape", None):
             job.escape.whole, job.escape.seat = phone.whole, phone.long.seat
         if phone.stopped:   # bấm dừng lúc còn đang nạp

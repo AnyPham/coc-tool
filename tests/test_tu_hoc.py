@@ -229,13 +229,30 @@ def test_vua_mo_game_thi_cho_no_nap():
     assert may.play() > learn.LOADING and may.taps[-1] == "mở lại"
 
 
-def test_ban_trung_khong_duoc_tat_game_thi_cho_roi_thu_lai():
+def test_ban_trung_khong_duoc_tat_game_thi_cho_roi_thu_lai(monkeypatch):
+    assert learn.PATIENCE == 24 * 3600   # 30/12: treo cả ngày thì hai tiếng đã bỏ cuộc là quá sớm
+    monkeypatch.setattr(learn, "PATIENCE", 3600)
     may = May("lạ", lạ=(text("Màn hình trắng", "Không có gì"), {}), nhà=HOME)
     may.escape.reopen = None
     may.play(900)
     assert len(may.taps) < 20 and "tool chờ rồi thử lại" in may.lines[-1] and learn.STUCK.exists()
-    with pytest.raises(Stop, match="màn hình lạ"):   # hai tiếng không qua thì mới dừng
-        may.play(9000)
+    with pytest.raises(Stop, match="màn hình lạ"):
+        may.play(4000)
+
+
+def test_mat_mang_may_tieng_thi_van_tu_vao_lai():
+    """Mất mạng hay game bảo trì: mở lại bao nhiêu lần cũng ra đúng bảng đó. Có mạng lại là phải tự vào được, không cần ai bấm Bắt đầu."""
+    may = May("rớt", rớt=(text("Mất kết nối mạng", xanh="Thử lại"), {}), nhà=HOME)
+    begin, tap = may.t, may.tap
+    up = lambda: may.t - begin > 3 * 3600
+    def press(x, y):
+        tap(x, y)
+        may.at = "nhà" if up() and abs(x - XANH[0]) < 60 and abs(y - XANH[1]) < 40 else may.at
+    def reopen():
+        may.escape.opening()
+        may.at = "nhà" if up() else "rớt"
+    may.tap, may.escape.reopen = press, reopen
+    assert 3 * 3600 < may.play(4 * 3600) < 3 * 3600 + 700 and may.at == "nhà", (may.t - begin, may.lines[-5:])
 
 
 def test_doi_dang_nhap_thi_nhac_mot_lan_roi_cho():
@@ -258,7 +275,7 @@ def test_truc_trac_thi_thu_tung_cach_roi_nho_cach_duoc(book):
     assert page["cách"] == {"nhẹ": [0, 1], "vừa": [1, 0]}
     may.escape.well()
     with pytest.raises(Stop, match="hỏng nặng"):
-        for _ in range(99):
+        for _ in range(len(learn.NAPS) + 9):
             may.escape.heal(Trouble("hỏng nặng."), cures)
     assert set(done[3:]) == {"nhẹ", "vừa", "nặng"} and len(done) == 3 + len(learn.NAPS)
 

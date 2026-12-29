@@ -13,7 +13,7 @@ import numpy as np
 from . import arrange, formation, guess
 from .ban import GAME, MARK, OTHER, TRUNG, keys
 from .engine import Stop
-from .learn import CROSS, Escape, Trouble, corner, glow
+from .learn import CROSS, PATIENCE, Escape, Trouble, corner, glow
 from .vision import Word, find, plain
 
 LEARNED = formation.HERE / f"da-hoc{MARK}.json"   # {ải: {"thắng": [đội], "thua": [đội], "còn": {thứ tự đội thua: [giây]}, "cấp": cấp thú lúc thua}},
@@ -172,6 +172,7 @@ class Climber:
         self.rally = None                                 # canh tổng tiến công trong lúc trận chạy ngầm (xem rally.py)
         self.looked = time.time()                         # lần cuối ở màn Pinball
         self.glance, self.glimpsed = None, 0              # ô nhỏ vừa đọc được gì; lần cuối đọc được trận đang đánh
+        self.foot = None                                  # hình chữ "Trại" ở màn Pinball lần đọc trước
         self.last = None                                  # màn quen vừa thấy
         self.login = False                                # đã nhắc người dùng đăng nhập
         self.escape = Escape(self, None if TRUNG else self.reopen)   # tự gỡ kẹt và ghi nhớ, xem learn.py
@@ -193,14 +194,14 @@ class Climber:
             self.check()
             time.sleep(0.1)
 
-    def go(self, at):
+    def go(self, at, rest=1.2):
         self.device.tap(*at)
         now = time.time()
         self.presses = [p for p in self.presses if p[:2] == (self.last, at) and now - p[2] < 40] + [(self.last, at, now)]
         if len(self.presses) > 9:
             self.presses = []
             raise Trouble(f"bấm mãi không qua được màn '{self.last}'.")
-        self.wait(1.2)   # chờ game đổi màn, khỏi bấm lần hai
+        self.wait(rest)   # chờ game đổi màn, khỏi bấm lần hai
 
     def run(self):
         self.seen = self.since = self.lively = self.escape.opened = time.time()
@@ -224,7 +225,7 @@ class Climber:
         self.log(self.summary())
 
     def summary(self):
-        return (f"Lần này qua được {self.done} ải" + (f", xin vào {self.rally.joined} tổng tiến công" if self.rally else "")
+        return (f"Lần này qua được {self.done} ải" + (f", {self.rally.total()}" if self.rally else "")
                 + (f", tự gỡ {self.escape.solved} chỗ kẹt." if self.escape.solved else "."))
 
     def cures(self):
@@ -264,8 +265,13 @@ class Climber:
         """Tên màn hình đang mở, None là đang đánh, đang chuyển cảnh hoặc màn lạ."""
         if img.shape[:2] != SIZE:
             return None
-        if self.last == "nhà" and glow(img) > 150 and self.label(img[1535:1582, 735:880], "Trại"):   # đứng canh loa thì nhìn hoài màn này: khỏi đọc các chỗ khác
-            return "nhà"
+        if self.last == "nhà" and glow(img) > 150:   # đứng canh loa thì nhìn hoài màn này: khỏi đọc các chỗ khác, chữ còn y nguyên thì khỏi đọc lại luôn
+            foot = img[1535:1582, 735:880]
+            if self.foot is not None and cv2.absdiff(foot, self.foot).mean() < 2:
+                return "nhà"
+            if self.label(foot, "Trại"):
+                self.foot = foot.copy()
+                return "nhà"
         if self.hand.count(img) is not None:
             return "xếp"
         if green(img, 1450, 1530) > 0.5 and self.headed(img[390:560], "Chiến Thắng"):
@@ -296,9 +302,13 @@ class Climber:
         return None
 
     def agree(self, img):
+        """Bảng kết quả tổng tiến công: ghi lại kết quả rồi bấm Xác Nhận."""
         at, name = self.ended(img) or (DONE, "tổng tiến công")
-        self.log(f"   Bấm Xác Nhận ở bảng '{name}'.")
-        self.go(at)
+        if self.rally:
+            self.rally.result(img, at, name)
+        else:
+            self.log(f"   Bấm Xác Nhận ở bảng '{name}'.")
+        self.go(at, 0.6)
 
     def footed(self, img, screen):
         """Hàng nút dưới đáy có phải của màn đó không. Thường chỉ cần đọc một nút; hơn một giây chưa ra màn nào thì đọc cả các nút khác,
@@ -400,7 +410,7 @@ class Climber:
         if screen != "nhà":
             return self.go(OUT[screen])
         if not self.rally.turn(img):
-            self.wait(self.rally.CALM)
+            self.rally.guard(2)
         self.well()
 
     def overdue(self):
@@ -423,7 +433,7 @@ class Climber:
         elif enter and not sure:
             self.wait(1)
         elif not enter and time.time() - self.glimpsed < BLIND:
-            self.wait((2 if self.turn > 1 else self.rally.CALM) if sure else 1)   # ải khó thì nhìn dày hơn để biết thua sát hay xa
+            self.rally.guard(2 if sure else 1)
         else:
             self.go(HOME)   # thắng hay thua thì xem số ải ở màn xếp đội hình là biết
 
@@ -455,7 +465,7 @@ class Climber:
                 self.wait(5)
                 return True
         if not upright:
-            if now - max(self.seen, self.escape.opened) > (300 if self.last else 60):   # từng thấy màn quen thì màn hình đúng rồi, chỉ là máy khởi động lại
+            if now - max(self.seen, self.escape.opened) > (PATIENCE if self.last else 60):   # từng thấy màn quen thì màn hình đúng rồi, chỉ là máy khởi động lại
                 raise Stop("Chạy ải cần giả lập để màn hình dọc 900x1600.")
             return False
         if TRUNG and self.label(img[615:680, 370:530], "密码登录"):

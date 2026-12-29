@@ -179,15 +179,92 @@ def test_he_so_nhan_tu_giam_khi_gan_het(play):
 
 
 def test_he_so_game_khong_co_thi_lay_so_nho_hon(play):
-    lake, _, _ = play(dict(times=30, casts=2), rods=500, mix={"xanh": 1})
+    lake, _, _ = play(dict(times=30, limit=40), rods=500, mix={"xanh": 1})
     assert lake.casts == [20, 20]
 
 
-def test_giu_lai_va_so_lan(play):
+def test_chua_lai_can(play):
     lake, _, log = play(dict(keep=3), rods=6, mix={"xanh": 1})
     assert lake.rods == 3 and "giữ lại" in log[-2]
-    lake, f, _ = play(dict(casts=2), rods=9, mix={"quà": 1})
-    assert lake.rods == 7 and f.catch == {fish.BAIT: 2}
+
+
+def test_cau_du_so_can_thi_dung(play):
+    """30/12: ô cài đặt đếm theo cần chứ không theo lần câu. Hệ số nhân 10 mà đặt 25 cần thì lần cuối tự hạ xuống 5."""
+    lake, f, log = play(dict(limit=2), rods=9, mix={"quà": 1})
+    assert lake.rods == 7 and f.catch == {fish.BAIT: 2} and log[-2] == "Dừng: đã câu 2 cần, đủ số đã đặt." and log[-1].startswith("Đã câu 2 lần, tốn 2 cần")
+    lake, f, log = play(dict(limit=25, times=10), rods=500, mix={"xanh": 1})
+    assert lake.casts == [10, 10, 5] and f.used == 25 and clean(lake), log
+    lake, f, _ = play(dict(limit=100, times=10, keep=480), rods=500, mix={"xanh": 1})   # chạm mức chừa lại trước
+    assert lake.casts == [10, 10] and lake.rods == 480
+
+
+# ---- chỉ câu lúc mồi còn tác dụng ----
+def feast(play, tool=None, **lake):
+    """Câu ở chế độ chỉ câu trong 10 phút xả mồi. Trả về (hồ, tool, nhật ký, các lần thả cần cách lúc bấm Bắt đầu mấy giây, chạy hết mấy giây)."""
+    lake, f, log = play(dict(bait=True) | (tool or {}), mix={"xanh": 1}, seed=4, **lake)
+    begin = lake.beats[0]
+    assert not lake.tally["phá bảng xả mồi"] and clean(lake), (lake.tally, log)
+    return lake, f, log, [t - begin for t in lake.when], lake.c.t - begin
+
+
+def test_cho_xa_moi_roi_cau_dung_10_phut(play):
+    """30/12: "khi mà phát động xả mồi là sẽ có 10 phút, tool chỉ câu đúng 10 phút xong nó dừng". Chưa xả thì đứng chờ, xả mấy bịch liền thì đợi xả xong."""
+    lake, f, log, when, took = feast(play, rods=900, bags=8, baits=(40, 44, 48, 52))
+    assert 52 < when[0] < 62 and 635 < when[-1] < 652 and took < 675 and len(when) > 35, (when, took, log)
+    assert lake.bags == 4 and lake.rods == 900 - len(when) and log[-2] == "Dừng: hết giờ xả mồi."
+    assert sum("Đang chờ xả mồi" in line for line in log) == 1 and sum(line.startswith("Mồi đang có tác dụng, còn 9 phút") for line in log) == 1, log
+    assert any("mồi còn 5:" in line for line in log)
+
+
+def test_cho_mai_moi_co_nguoi_xa_moi(play):
+    """Bấm Bắt đầu sớm hơn lúc xả hai chục phút: vẫn đứng chờ, không tưởng là kẹt mà tắt game."""
+    lake, f, log, when, took = feast(play, dict(limit=3), rods=900, bags=1, baits=(1200,))
+    assert 1200 < when[0] < 1212 and len(when) == 3 and not f.rescued and len(log) < 12, (when, log)
+
+
+def test_xa_moi_truoc_roi_moi_bam_bat_dau(play):
+    lake, f, log, when, took = feast(play, rods=900, bags=3, baits=(-61, -60))
+    assert when[0] < 2 and 520 < when[-1] < 540 and took < 562 and not any("Đang chờ" in line for line in log), (when, took, log)
+    assert any(line.startswith("Mồi đang có tác dụng, còn 8 phút 5") for line in log)
+
+
+def test_xa_them_giua_chung_thi_cau_tiep(play):
+    """Đang câu mà xả thêm bịch nữa: tool nhường cho xả, rồi câu tới khi bịch sau cùng hết giờ."""
+    lake, f, log, when, took = feast(play, rods=900, bags=3, baits=(-300, 200))
+    assert 780 < when[-1] < 800 and took < 822 and "Bạn vừa xả mồi, còn 1 bịch." in log, (when[-1], took, log)
+
+
+def test_khong_thay_dong_ho_thi_nhin_so_may_man(play):
+    """Phòng khi máy khác vẽ đồng hồ khác đi: số trên cỏ bốn lá quá 4 là đang có mồi."""
+    lake, f, log, when, took = feast(play, rods=900, bags=1, baits=(-200,), ticking=False)
+    assert when[0] < 2 and when[-1] < 400 and took < 422 and log[-2] == "Dừng: hết giờ xả mồi.", (when, took, log)
+
+
+def test_che_do_xa_moi_van_theo_cac_muc_da_dat(play):
+    lake, f, log, when, took = feast(play, dict(limit=7), rods=900, bags=1, baits=(-1,))
+    assert len(when) == 7 and "đủ số đã đặt" in log[-2]
+    lake, f, log, when, took = feast(play, dict(keep=895), rods=900, bags=1, baits=(-1,))
+    assert lake.rods == 895
+
+
+def test_dong_ho_xa_moi_nhin_o_ho_that(reader):
+    """Hồ thật lúc không xả mồi thì không có đồng hồ, cả lúc hình dưới đáy nhấp nhô 12 điểm."""
+    f = fish.Fisher(None, reader)
+    for name in ("ranh", "ranh-cham-do", "ranh-loi-nhac", "ranh-ho-xanh", "ranh-x5", "trung-ca-ranh"):
+        img = real(name)
+        assert not fish.offered(img) and fish.offered(ho_gia.offer(img))
+        for up in (-12, 0, 12):
+            moved = np.roll(img, up, axis=0)
+            assert fish.timer(moved) is None and not f.lucky(moved), (name, up)
+            for left in (600, 595, 61, 7):
+                assert f.feed(np.roll(ho_gia.baited(img, left, 5), up, axis=0)) == left, (name, up, left)
+
+
+def test_nguoi_choi_mo_bang_xa_moi_roi_bo_do(play):
+    """Câu bình thường mà người chơi mở bảng xả mồi: chờ họ, nhưng bỏ quên đó thì hơn chục giây là câu tiếp."""
+    lake, f, log = play(rods=12, bags=2, mix={"xanh": 1}, left_open=30)
+    gaps = np.diff(lake.when)
+    assert lake.rods == 0 and lake.bags == 2 and 20 < max(gaps) < 32 and clean(lake), (gaps, log)
 
 
 # ---- bịch mồi ----

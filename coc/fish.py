@@ -8,6 +8,8 @@ Một lần câu tốn số cần bằng hệ số nhân, và xu bạc cũng nh�
 Cá nhỏ thì bảng kết quả tự đóng, có kỷ lục thì chờ mình chạm.
 Thỉnh thoảng câu được bịch mồi, nó nằm ở ô bên phải hồ. Xả một bịch thì cả đội may mắn hơn trong 10 phút, nên lúc nào xả là việc của người chơi:
 tool chỉ đếm rồi báo, tuyệt đối không bấm vào ô đó.
+Mồi còn tác dụng thì dưới cỏ bốn lá có đồng hồ đen đếm ngược. Bật "chỉ câu trong 10 phút xả mồi" thì tool nhìn đồng hồ đó: chưa có thì đứng chờ
+người chơi xả, đang chạy thì câu, tắt thì dừng.
 """
 import difflib
 import re
@@ -17,17 +19,19 @@ from collections import Counter
 import cv2
 import numpy as np
 
-from .ban import HERE, keys
+from .ban import HERE, TRUNG, keys
 from .climb import CLOSE, GAME, SIZE, away, system_notice
 from .device import spread
 from .engine import Stop
-from .learn import Escape, about_bait, cross, glow, go_on
+from .learn import PATIENCE, Escape, about_bait, cross, glow, go_on
 from .vision import Word, find, picture, plain
 
 TITLE = "Câu Cá|Fishing"
 TILES = [picture(HERE / "doi-hinh" / f"o-cau-ca-{n}.png") for n in (1, 2)]   # hình con cá trên ô sự kiện, mỗi hồ một hình
 BAG, SHELF = picture(HERE / "doi-hinh" / "bich-moi.png"), (slice(1140, 1310), slice(715, 900))   # bịch mồi; ô để nó, tuyệt đối không bấm vào đây
 BAIT = "bịch mồi"
+OFFER = slice(920, 990), slice(590, 840)   # nút xanh để xả, ở bảng trắng hiện ra khi người chơi bấm vào ô bịch mồi
+CLOCK, LUCK = (slice(1235, 1305), slice(44, 146)), (66, 1180, 122, 1240)   # chỗ có đồng hồ xả mồi, số may mắn trên cỏ bốn lá
 CAST, TIMES, GIFT = (452, 1315), (611, 1239), (804, 1375)   # nút tròn, hệ số nhân, ô Phần thưởng
 RODS, BUBBLE = (slice(1413, 1465), slice(340, 530)), (slice(1212, 1264), slice(574, 650))   # chỗ ghi số cần, hệ số nhân
 BAR = slice(1040, 1091)                   # mấy hàng có thanh kéo cá
@@ -39,7 +43,7 @@ SPEED, SPEEDS = 296, np.arange(120, 481, 12.0)   # điểm ảnh mỗi giây lú
 LAG = 0.12                  # từ lúc bấm tới lúc thấy kết quả ít nhất chừng này giây, vì game còn phải vẽ lại hình; tool tự đo thêm từ lần thả cần đầu tiên
 AIM = 0.15                  # nhắm sớm hơn chính giữa bao nhiêu phần của vùng vàng: lệnh bấm trễ thì trôi quá, game rớt khung hình thì lại chưa tới
 STUCK, LOST = 60, 240       # quá chừng này giây một khúc không đổi, hoặc không thấy màn câu cá, là kẹt
-AGAIN = 4                   # mở lại game liền mấy lần mà chưa câu thêm được con nào thì thôi
+AGAIN, ENOUGH = 4, 280      # gỡ kẹt liền mấy lần mà chưa câu thêm được con nào thì mỗi lần sau nghỉ 5 phút; chừng một ngày thì thôi
 RECORDS = {"máy chủ": ("maychu", "server"), "cá nhân": ("canhan", "personal"), "đội": ("doi", "team")}
 RECORDS = {kind: (*words, *keys(kind)) for kind, words in RECORDS.items()}
 FISH = ["Cá Bốc Mùi", "Cá Đao", "Cá Ngừ Xanh", "Cá Mập Búa", "Cá Sư Tử", "Cá Heo", "Cá Đuối Đỏ", "Cá Mập Giày", "Cá Mập Voi",
@@ -105,6 +109,21 @@ def has_gift(img):
     return share(img[1314:1338, 851:875], (0, 150, 150), (8, 255, 255)) > 0.5
 
 
+def timer(img):
+    """Đồng hồ đen đếm ngược dưới cỏ bốn lá, chỉ có trong lúc mồi còn tác dụng: (mép trên, mép dưới), None nếu không có.
+    Có đồng hồ thì chừng 40 hàng liền có nhiều điểm đen, không có thì nhiều nhất 18 hàng."""
+    rows = (cv2.inRange(img[CLOCK], (0, 0, 0), (60, 60, 60)).mean(1) > 56).astype(np.uint8)
+    rows = cv2.morphologyEx(rows[:, None], cv2.MORPH_CLOSE, np.ones((5, 1), np.uint8)).ravel()
+    edge = np.flatnonzero(np.diff(np.r_[0, rows, 0]))
+    top, low = max(zip(edge[::2], edge[1::2]), key=lambda run: run[1] - run[0], default=(0, 0))
+    return (CLOCK[0].start + int(top), CLOCK[0].start + int(low)) if low - top > 27 else None
+
+
+def offered(img):
+    """Người chơi đang mở bảng xả mồi. Mở thì chỗ này xanh lá hơn 80%, không mở thì là mặt hồ, 0%."""
+    return share(img[OFFER], (35, 120, 120), (80, 255, 255)) > 0.5
+
+
 def bagged(area, size=1.0):
     """Trong khúc ảnh này có hình bịch mồi. Đo trên hình thật: có thì khớp từ 0,8 trở lên, không có thì cao nhất 0,43."""
     return cv2.minMaxLoc(cv2.matchTemplate(area, cv2.resize(BAG, None, fx=size, fy=size), cv2.TM_CCOEFF_NORMED))[1] > 0.62
@@ -149,9 +168,11 @@ def fish_name(text):
 
 
 class Fisher:
-    def __init__(self, device, reader, log=print, casts=0, times=0, keep=0, claim=False):
+    def __init__(self, device, reader, log=print, limit=0, times=0, keep=0, claim=False, bait=False):
+        """limit: câu bao nhiêu cần thì dừng, times: hệ số nhân, keep: chừa lại bao nhiêu cần, 0 là không đặt.
+        claim: tự nhận quà ở các mốc, bait: chỉ câu lúc mồi còn tác dụng."""
         self.device, self.reader, self.log = device, reader, log
-        self.casts, self.times, self.keep, self.claim = casts, times, keep, claim
+        self.limit, self.times, self.keep, self.claim, self.bait = limit, times, keep, claim, bait
         self.stopped, self.starting = False, 3   # starting: vừa bấm Bắt đầu, còn được đăng nhập lại mấy lần
         self.inside, self.tried, self.looked, self.opens = False, [], 0, 0   # đã chắc là màn câu cá; các ô sự kiện đã mở nhầm; số lần tìm; lúc sự kiện mở
         self.state, self.since = None, 0        # đang ở khúc nào, từ lúc nào
@@ -160,13 +181,16 @@ class Fisher:
         self.open, self.paged, self.pulled = False, False, None    # đang câu dở; đã thấy bảng kết quả của lần câu này; lúc bắt đầu kéo đã trúng, trượt mấy cú
         self.void, self.shut, self.dull = 0, 0, 0   # số lần thả cần không được, đóng bảng chưa được, nút cứ xám
         self.gift_at, self.gifts, self.rescued = 0, 0, 0   # từ lần câu nào thì ngó lại quà; số mốc vừa nhận; đã mở lại game mấy lần
-        self.escape = Escape(self, self.rescue, lambda: time.perf_counter())   # tự gỡ màn lạ và ghi nhớ, xem learn.py
+        self.escape = Escape(self, None if TRUNG else self.rescue, lambda: time.perf_counter())   # tự gỡ màn lạ và ghi nhớ, xem learn.py
         self.calls, self.lags, self.hits, self.misses = [], [], 0, 0   # lệnh bấm chạy mất bao lâu, bấm xong bao lâu thì thấy trúng
         self.pace = SPEED   # con trượt dạo này chạy nhanh chừng nào
-        self.done, self.lost, self.lost_row = 0, 0, 0
+        self.done, self.used, self.lost, self.lost_row = 0, 0, 0, 0   # đã câu mấy lần, tốn mấy cần, mất mấy con, mất mấy con liền
         self.catch, self.records, self.best = Counter(), Counter(), (0, "")
         self.bags, self.baited, self.img = 0, 0, None   # đang có mấy bịch mồi, đã câu được mấy bịch; ảnh vừa nhìn
         self.asked = False   # đã xem bảng lạ đang mở có phải bảng mồi câu không
+        self.offer, self.busy = False, 0   # bảng xả mồi đang mở; tới lúc này thì người chơi còn đang xả, chưa thả cần
+        self.until, self.gone = 0, 0   # mồi còn tác dụng tới lúc nào, 0 là chưa thấy ai xả; đồng hồ tắt từ lúc nào
+        self.meal, self.ticked = None, False   # đang "chờ" người ta xả mồi hay đang "câu"; đã từng thấy đồng hồ xả mồi chưa
 
     # ---- chạy ----
     def stop(self):
@@ -202,7 +226,7 @@ class Fisher:
                     raise
                 except Exception as e:   # giả lập khựng, hay lỗi chưa lường tới: tự chữa rồi câu tiếp
                     failed += 1
-                    self.escape.caught(e, failed, {"nhìn lại từ đầu": self.again, "tắt game mở lại": self.rescue})
+                    self.escape.caught(e, failed, {"nhìn lại từ đầu": self.again, "ra khỏi hồ rồi vào lại" if TRUNG else "tắt game mở lại": self.rescue})
         except Stop as e:
             self.log("Đã dừng." if self.stopped else f"Dừng: {e}")
         self.log(self.summary())
@@ -240,11 +264,20 @@ class Fisher:
         self.seen = self.acted = time.perf_counter()
 
     def rescue(self, why="màn hình lạ, chưa biết xử lý."):
-        """Kẹt: tắt game mở lại, mấy lần liền vẫn chưa câu được thì dừng."""
-        if self.rescued >= AGAIN:
+        """Kẹt: tắt game mở lại. Bản Trung tắt game là phải gõ lại mật khẩu nên chỉ ra khỏi hồ rồi vào lại.
+        Mấy lần liền vẫn chưa câu được thì nghỉ lâu hơn rồi thử tiếp, vì có khi mất mạng hay game bảo trì cả tiếng."""
+        if self.rescued >= ENOUGH:
             raise Stop(why)
-        self.log("Bị kẹt, tool tắt game rồi mở lại.")
-        self.device.close(GAME)
+        if self.rescued >= AGAIN:
+            if self.rescued == AGAIN:
+                self.log(f"Gỡ kẹt {AGAIN} lần liền chưa được, từ giờ cứ 5 phút tool thử lại một lần.")
+            self.wait(300)
+        if not TRUNG:
+            self.log("Bị kẹt, tool tắt game rồi mở lại.")
+            self.device.close(GAME)
+        elif self.state:
+            self.log("Bị kẹt, tool ra khỏi hồ rồi vào lại.")
+            self.device.tap(*CLOSE)
         self.rescued, self.inside, self.open, self.state, self.shut, self.peek, self.void = self.rescued + 1, False, False, None, 0, 0, 0
         self.wait(3)
         self.seen = time.perf_counter()
@@ -285,17 +318,21 @@ class Fisher:
             self.settle()
         self.stock(img)
         self.gifts = 0
+        if self.yielding(img) or self.bait and not self.fed(img):
+            return None
         if self.claim and has_gift(img) and self.done >= self.gift_at:
             self.gift_at = self.done + 10   # mở ra mà không có gì để nhận thì 10 lần câu nữa mới ngó lại
             return self.go(GIFT)
-        if self.casts and self.done >= self.casts:
-            raise Stop("đủ số lần câu đã đặt.")
+        if self.limit and self.used >= self.limit:
+            raise Stop(f"đã câu {self.used} cần, đủ số đã đặt.")
         rods, now = self.count(img), self.multiplier(img) or self.now
         if rods is not None and rods <= self.keep:
             raise Stop(f"còn {rods} cần câu, đúng số muốn giữ lại." if self.keep else "hết cần câu.")
         want = self.times or now   # 0: cứ để như trong game, gần hết cần mới tự hạ
         if want and rods is not None:
             want = min(want, rods - self.keep)
+        if want and self.limit:
+            want = min(want, self.limit - self.used)
         if self.times and (self.now is None or now != self.now) or now and now > want:
             return self.set_times(want)
         if now != self.now:
@@ -340,7 +377,7 @@ class Fisher:
         """Đã thả cần được: trừ số cần."""
         if self.open:
             return
-        self.open, self.paged, self.pulled, self.void = True, False, None, 0
+        self.open, self.paged, self.pulled, self.void, self.used = True, False, None, 0, self.used + (self.now or 1)
         self.rods, self.shown = (max(0, n - self.now) if n is not None and self.now else None for n in (self.rods, self.shown))
 
     def unveil(self, img):
@@ -354,17 +391,72 @@ class Fisher:
     def stock(self, img):
         """Đếm bịch mồi, có thêm thì báo. Chỉ đếm: xả lúc nào, xả bao nhiêu là việc của người chơi."""
         got = self.shelf(img)
-        if got in (None, self.bags) or self.shelf(self.device.screenshot()) != got:   # nhìn hai lần giống nhau mới tin
+        if got in (None, self.bags):
+            return
+        if got < self.bags:   # bớt đi thì có khi chỉ là bị che thoáng qua
+            self.wait(0.5)
+        if self.shelf(self.device.screenshot()) != got:   # nhìn hai lần giống nhau mới tin
             return
         more, self.bags = got > self.bags, got
         if more:
-            self.log(f"Bạn đang có {got} bịch mồi, ở ô bịch đỏ bên phải hồ. Tool không tự xả, muốn xả bao nhiêu thì bạn tự bấm.")
+            return self.log(f"Bạn đang có {got} bịch mồi, ở ô bịch đỏ bên phải hồ. Tool không tự xả, muốn xả bao nhiêu thì bạn tự bấm.")
+        self.log(f"Bạn vừa xả mồi, còn {got} bịch.")
+        self.busy = time.perf_counter() + 5   # người ta hay xả mấy bịch liền
+        self.until = self.until or time.perf_counter() + 600
 
     def shelf(self, img):
         """Số ghi ở ô bịch mồi: 0 nếu không có ô đó, None nếu bị che hoặc đọc chưa chắc."""
         if bagged(img[SHELF]):
             return self.number(img[1248:1294, 745:865])
         return None if share(img[SHELF], (0, 0, 235), (180, 30, 255)) > 0.2 else 0   # lời nhắc nhận quà nằm đè lên
+
+    def yielding(self, img):
+        """Người chơi đang mở bảng xả mồi hay vừa xả xong một bịch: đứng yên cho họ xả tiếp, nhưng đừng chờ mãi. True là vừa chờ."""
+        now, was, self.offer = time.perf_counter(), self.offer, offered(img)
+        if self.offer and not was:
+            self.busy = now + 10
+        if now > self.busy:
+            return False
+        self.wait(0.3)
+        return True
+
+    def feed(self, img):
+        """Mồi còn tác dụng mấy giây nữa, theo đồng hồ dưới cỏ bốn lá. 0: có mồi mà không rõ còn bao lâu. None: không có mồi nào."""
+        if at := timer(img):
+            self.ticked = True
+            n = re.sub(r"\D", "", self.line(img, 78, at[0] - 2, 148, at[1] + 2))
+            return int(n[:2]) * 60 + int(n[2:]) if len(n) == 4 and int(n) <= 1000 else 0
+        return 0 if not self.ticked and self.lucky(img) and self.lucky(self.device.screenshot()) else None
+
+    def lucky(self, img):
+        """Số trên cỏ bốn lá lớn hơn 4: cần tốt nhất cũng chỉ cho 4 may mắn, hơn là nhờ mồi. Phòng khi không nhận ra đồng hồ."""
+        luck = self.line(img, *LUCK).strip()
+        return luck.isdigit() and 4 < int(luck) < 20
+
+    def fed(self, img):
+        """Chế độ chỉ câu lúc mồi còn tác dụng. Chưa ai xả thì đứng chờ chứ không tự xả, đang có thì câu, hết giờ thì dừng."""
+        now, left = time.perf_counter(), self.feed(img)
+        self.gone = 0 if left is not None else self.gone or now
+        if left is None and now > self.until:
+            if self.until and now - self.gone > 2:   # đang chuyển cảnh thì đồng hồ có khi chưa kịp hiện
+                raise Stop("hết giờ xả mồi.")
+            if not self.until and not self.meal:
+                self.meal = "chờ"
+                self.log("Đang chờ xả mồi. Bạn hay người trong đội xả ở ô bịch đỏ bên phải hồ, xả xong là tool câu ngay, hết 10 phút thì dừng. "
+                         "Tool không tự xả.")
+            self.wait(0.3 if self.until else 1)   # có khi phải chờ mấy tiếng
+            return False
+        fresh = self.meal == "chờ" and not self.until
+        self.until = now + left if left else self.until or now
+        if fresh:   # vừa chờ xong: người ta hay xả mấy bịch liền
+            self.busy = now + 5
+        if self.meal != "câu":
+            self.meal = "câu"
+            self.log("Mồi đang có tác dụng" + (f", còn {left // 60} phút {left % 60:02d} giây" if left else "") + ". Hết giờ là tool dừng.")
+        if now < self.busy or left and left < 3:   # còn hai giây thì thả cần cũng không kịp ăn mồi
+            self.wait(0.3)
+            return False
+        return True
 
     def player(self, img):
         """Người chơi đang mở bảng mồi câu: để yên cho họ xả, quá một phút thì coi như bỏ quên ở đó. True là vừa chờ."""
@@ -589,6 +681,8 @@ class Fisher:
         self.done, self.lost_row = self.done + 1, 0
         self.catch[name if name == BAIT else "quà" if gift else color] += 1
         left = ("" if self.rods is None else f", còn {self.rods} cần") + (f", có {self.bags} bịch mồi" if self.bags and name != BAIT else "")
+        if self.bait and (more := int(self.until - time.perf_counter())) > 0:
+            left += f", mồi còn {more // 60}:{more % 60:02d}"
         if name == BAIT:
             self.baited += kg or 1
             return self.log(f"Lần {self.done}: CÂU ĐƯỢC {kg or 1} BỊCH MỒI{left}.")
@@ -602,7 +696,7 @@ class Fisher:
     def summary(self):
         got = ", ".join(f"{n} {'lần được ' + c if c in ('quà', BAIT) else 'cá ' + c}" for c, n in self.catch.most_common())
         new = ", ".join(f"{n} {kind}" for kind, n in self.records.most_common() if kind)
-        return (f"Đã câu {self.done} lần" + (f": {got}" if got else "") + (f", mất {self.lost}" if self.lost else "") + "."
+        return (f"Đã câu {self.done} lần" + (f", tốn {self.used} cần" if self.used else "") + (f": {got}" if got else "") + (f", mất {self.lost}" if self.lost else "") + "."
                 + (f" Bịch mồi: câu được {self.baited}, đang có {self.bags}, tool không xả bịch nào." if self.baited or self.bags else "")
                 + (f" Kỷ lục mới: {new}." if new else "") + (f" Nặng nhất: {self.best[1]}." if self.best[1] else "")
                 + (f" Canh vùng vàng trúng {self.hits}/{self.hits + self.misses}." if self.hits + self.misses else ""))
@@ -627,7 +721,7 @@ class Fisher:
                 self.peek += self.escape.opening()
                 return self.wait(5)
         if not upright:
-            if now - max(self.seen, self.escape.opened) > 60:
+            if now - max(self.seen, self.escape.opened) > (PATIENCE if self.done else 60):   # câu được rồi thì màn hình đúng rồi, chỉ là máy khởi động lại
                 raise Stop("Câu cá cần giả lập để màn hình dọc 900x1600.")
             return self.wait(1)
         at = self.gifts < 25 and self.claim and prize(img)
@@ -659,7 +753,9 @@ class Fisher:
             if self.number(img[RODS]) == 0:
                 raise Stop("hết cần câu.")
             if lasted > 20:
-                raise Stop("không nhận ra nút thả cần, bạn xem giúp mình.")
+                if self.rescued >= AGAIN:
+                    raise Stop("không nhận ra nút thả cần, bạn xem giúp mình.")
+                self.rescue()
             return None
         self.x_since = None
         return CLOSE

@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import traceback
+from contextlib import suppress
 from pathlib import Path
 
 import cv2
@@ -261,9 +262,11 @@ class Bubble:
         width = min(self.dp(290), wide - self.dp(24))
         views = [self.words(f"{on} đang tạm nghỉ" if on else "Chọn tool để chạy", 17, Color.getYELLOW(), True)]
         if on:
-            last = self.words(Run.getLast(), 13.5, Color.getSOFT())
-            last.setMaxLines(3)
-            views += [Look.at(last, -1, -2, 0.0, 2, 0, 0), Look.at(self.row(
+            for text, color, most in ((self.tally(), Color.getYELLOW(), 5), (Run.getLast(), Color.getSOFT(), 3)):
+                if text:
+                    views.append(Look.at(line := self.words(text, 13.5, color), -1, -2, 0.0, 4, 0, 0))
+                    line.setMaxLines(most)
+            views += [Look.at(self.row(
                 Look.at(self.press("Dừng", Color.getRED(), Color.getTEXT(), self.stop), 0, -2, 1.0, 0, 0, 5),
                 Look.at(self.press("Chạy tiếp", Color.getYELLOW(), Color.getDARK(), self.close), 0, -2, 1.0, 0, 5, 0)), -1, -2, 0.0, 10, 0, 0),
                 Look.at(self.words("Hoặc đổi qua tool khác:", 13.5, Color.getSOFT()), -1, -2, 0.0, 12, 0, 0)]
@@ -292,6 +295,11 @@ class Bubble:
         self.windows.addView(box, at)
         self.box = box
         self.do(lambda: self.box == box and self.close(), 1000 * OPEN)
+
+    def tally(self):
+        """Từ lúc bấm Bắt đầu tới giờ tool làm được những gì, như câu kết quả lúc dừng."""
+        with suppress(Exception):   # tool còn đang nạp, hay đúng lúc nó đang đổi số
+            return self.phone.job.summary()
 
     def close(self):
         box, self.box = self.box, None

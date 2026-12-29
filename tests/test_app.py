@@ -64,10 +64,11 @@ def test_tool_nao_cung_tao_ra_duoc(window):
 def test_nhap_sai_thi_bao_chu_khong_chay(window):
     window.choose(TOOLS[1])
     box = window.panels["Chạy ải"].numbers["tries"]
+    old = box.get()
     box.delete(0, "end"), box.insert(0, "abc")
     window.start()
     assert window.thread is None and "nhập số từ 1 đến 999" in window.out.get("1.0", "end")
-    box.delete(0, "end"), box.insert(0, "4")
+    box.delete(0, "end"), box.insert(0, old)
 
 
 def test_bat_dau_va_dung(window, monkeypatch):
@@ -76,24 +77,25 @@ def test_bat_dau_va_dung(window, monkeypatch):
             self.log, self.off = log, threading.Event()
 
         def run(self):
-            self.log("đang chạy")
+            self.log("đang chạy bài này")
             self.off.wait(5)
             self.log("đã dừng")
 
         def stop(self):
             self.off.set()
 
+    window.look()   # bài chạy trước có khi để ô chọn trống
     monkeypatch.setattr(app, "Reader", lambda: None)
     monkeypatch.setattr(app, "Device", lambda serial: type("", (), {"fit": lambda self: 1})())
     window.tool = Tool("Chạy ải", "", lambda device, reader, log, v: Fake(log))
     window.start()
-    wait(window, lambda: "đang chạy" in window.out.get("1.0", "end"))
+    wait(window, lambda: "đang chạy bài này" in window.out.get("1.0", "end"))
     assert window.start_btn.cget("state") == "disabled"
     window.stop()
     wait(window, lambda: window.start_btn.cget("state") == "normal")
     assert "đã dừng" in window.out.get("1.0", "end")
     lines = app.LOG.read_text("utf-8").splitlines()   # nhật ký chép ra tệp, chỉ có lần chạy này
-    assert [line[6:] for line in lines] == ["--- Chạy ải ---", "đang chạy", "đã dừng"]
+    assert [line[6:] for line in lines] == ["--- Chạy ải ---", "đang chạy bài này", "đã dừng"]
 
 
 def test_xem_lai_nhat_ky_cac_lan_truoc(window, monkeypatch):
@@ -101,6 +103,7 @@ def test_xem_lai_nhat_ky_cac_lan_truoc(window, monkeypatch):
     app.PAST.mkdir()
     for i in range(app.KEEP + 3):
         (app.PAST / f"20261228-1000{i:02d} Câu cá.txt").write_text(f"lần {i}", "utf-8")
+    window.look()
     monkeypatch.setattr(window, "reader", object())
     monkeypatch.setattr(app, "Device", lambda serial: type("", (), {"fit": lambda self: 1})())
     window.tool = Tool("Chạy ải", "", lambda device, reader, log, v: type("", (), {"run": lambda self: log("lần này đây"), "stop": lambda self: None})())

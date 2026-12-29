@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from tkinter import messagebox
 
@@ -89,6 +89,8 @@ class App(ctk.CTk):
                                       state="disabled", command=self.stop)
         self.stop_btn.pack(side="left", expand=True, fill="x", padx=(5, 0))
 
+        self.sofar, self.counted = ctk.CTkLabel(self.main, text="", text_color=YELLOW, anchor="w", justify="left", wraplength=440), 0
+        self.sofar.pack(fill="x", padx=16)
         row = ctk.CTkFrame(self.main, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(4, 0))
         ctk.CTkLabel(row, text="Nhật ký").pack(side="left")
@@ -168,8 +170,18 @@ class App(ctk.CTk):
         if lines:
             self.out.configure(state="normal")
             self.out.insert("end", lines)
+            if float(self.out.index("end")) > 3000:   # treo cả ngày thì ô này dài mãi ra, tệp nhật ký thì vẫn đủ
+                self.out.delete("1.0", "1000.0")
             self.out.see("end")
             self.out.configure(state="disabled")
+
+    def count(self):
+        """Dòng chữ vàng trên ô nhật ký: từ lúc bấm Bắt đầu tới giờ làm được những gì, khỏi phải kéo nhật ký lên tìm."""
+        self.counted = time.time()
+        with suppress(Exception):   # tool đang chạy ở luồng khác, có khi đúng lúc nó đổi số: giây sau xem lại
+            text = self.runner.summary()
+            if text != self.sofar.cget("text"):
+                self.sofar.configure(text=text)
 
     def say(self, text, mode="a"):
         self.note(text, mode)
@@ -235,6 +247,7 @@ class App(ctk.CTk):
         self.start_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
         self.runner, self.halt = None, False
+        self.sofar.configure(text="")
         PAST.mkdir(exist_ok=True)
         self.file = PAST / f"{time.strftime('%Y%m%d-%H%M%S')} {self.tool.name}.txt"
         self.look_back()
@@ -245,6 +258,7 @@ class App(ctk.CTk):
         self.thread.start()
 
     def work(self, tool, serial, values):
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)   # tool còn chạy thì Windows không tự ngủ, xong việc là thôi
         try:
             if not TRUNG:   # MuMu thì không tự mở lại, vì vào lại game bản Trung là phải gõ mật khẩu
                 old, serial = serial, set_up_ld(serial, self.note, lambda: self.halt)
@@ -274,7 +288,10 @@ class App(ctk.CTk):
             self.device.configure(values=[self.found])
             self.device.set(self.found)
             self.found = None
-        if self.thread and not self.thread.is_alive() and self.logs.empty():
+        ended = self.thread and not self.thread.is_alive() and self.logs.empty()
+        if self.thread and self.runner and (ended or time.time() > self.counted + 1):
+            self.count()
+        if ended:
             self.thread = None
             self.start_btn.configure(state="normal")
             self.stop_btn.configure(state="disabled")

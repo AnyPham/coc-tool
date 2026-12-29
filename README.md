@@ -4,11 +4,11 @@ Tool tự chơi game **Chiến Thú Hỗn Chiến (Clash of Critters)**. Bạn b
 
 ### 💻 [Tải cho máy tính Windows](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip)
 
-**Đang là bản 18, ngày 30/12/2026.** Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
+**Đang là bản 19, ngày 30/12/2026.** Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
 
 ### 📱 [Tải cho điện thoại Android](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk)
 
-**Đang là bản 18, ngày 30/12/2026.** Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
+**Đang là bản 19, ngày 30/12/2026.** Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
 
 Hai link trên luôn tải bản mới nhất. Mở tool lên là thấy số bản đang dùng, thấy nhỏ hơn số ở đây thì bạn đang dùng bản cũ.
 
@@ -72,7 +72,7 @@ Mở LDPlayer, vào game, bấm đúp **`chay.bat`**, rồi làm theo số trên
 2. Chỉnh nếu muốn, không thì để nguyên.
 3. Bấm **Bắt đầu**.
 4. Muốn nghỉ thì bấm **Dừng**.
-5. Xem tool đang làm gì ở ô này.
+5. Xem tool đang làm gì ở ô này. Lúc tool chạy, dòng chữ vàng ngay phía trên là kết quả cộng dồn từ lúc bấm Bắt đầu.
 
 Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game khác hay làm việc trên máy như thường: LDPlayer bị che hay thu nhỏ thì tool vẫn chạy, và tool chỉ bấm trong game này, không đụng tới thứ gì khác.
 
@@ -80,13 +80,24 @@ Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game
 
 **Chạy ải.** Tự xếp đội hình rồi đánh hết ải này tới ải khác, thua thì đổi đội. Muốn vừa chạy ải vừa vào tổng tiến công thì bật **Chạy song song**: ải nào đánh mấy trăm trận vẫn không qua thì tool nghỉ đánh 30 phút rồi thử lại, trong lúc đó vẫn canh tổng tiến công.
 
-**Tổng tiến công.** Chờ ở màn chính, thấy loa báo là vào xin tham gia, nhiều trận cùng lúc thì xin hết một lượt. Bản đồ không hiện trận nào hay bấm không mở được thì tool vào chat liên minh bấm **Tham gia**.
+**Tổng tiến công.** Đứng ở màn chính canh loa, loa vừa kêu là vào xin tham gia, nhiều trận cùng lúc thì xin hết một lượt. Bản đồ không hiện trận nào hay bấm không mở được thì tool vào chat liên minh bấm **Tham gia**.
+
+Xin rồi còn phải được người mở trận duyệt thì mới vào đánh. Đánh xong, tool ghi lại bạn hạng mấy, được thưởng bao nhiêu huy hiệu, rồi cộng dồn thành một dòng: xin vào mấy trận, được vào đánh và nhận thưởng mấy trận, tổng cộng bao nhiêu huy hiệu. Trên máy tính dòng đó nằm ngay trên ô **Nhật ký**, trên điện thoại thì bấm nút nổi là thấy.
 
 **Tìm cổ vật.** Tự đi săn cổ vật, được món phá kỷ lục thì rút lui để giữ. Trước khi bấm Bắt đầu, bạn mở sẵn màn **Phiêu Lưu Cổ Vật**. Nó đi tới khi hết đuốc, muốn ít hơn thì ghi **Số lượt**.
 
-**Câu cá.** Bấm **Bắt đầu** là tool tự vào Cuộc Thi Câu Cá, thả cần, canh vùng vàng và kéo cá tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ rồi vào. Hệ số nhân bạn đặt trong game sao thì tool câu vậy: x10 thì mỗi lần câu tốn 10 cần và điểm nhân 10. Câu được bịch mồi thì tool báo ngay và cho biết bạn đang có mấy bịch (ô bịch đỏ bên phải hồ). Tool không bao giờ tự xả mồi, muốn xả lúc nào, bao nhiêu thì bạn tự bấm.
+**Câu cá.** Bấm **Bắt đầu** là tool tự vào Cuộc Thi Câu Cá, thả cần, canh vùng vàng và kéo cá. Sự kiện chưa mở thì nó chờ tới giờ rồi vào. Để nguyên hết các ô thì tool câu tới khi hết cần, muốn khác thì chỉnh:
 
-Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, lần sau gặp lại là qua ngay. Game văng hay LDPlayer tự sập thì tool mở lại rồi chơi tiếp. Tool không bấm nút nào có giá tiền.
+| Ô cài đặt | Nghĩa là |
+|---|---|
+| Chừa lại bao nhiêu cần | Còn đúng chừng đó cần thì tool dừng, không câu phạm vào |
+| Hệ số nhân cần | Ghi 10 thì mỗi lần câu tốn 10 cần và điểm nhân 10. Để 0 thì theo số đang đặt trong game |
+| Câu bao nhiêu cần thì dừng | Tính từ lúc bấm Bắt đầu. Để 0 thì câu tới hết |
+| Chỉ câu trong 10 phút xả mồi | Bật lên thì tool vào hồ đứng chờ. Bạn hay người trong đội xả mồi là nó câu, hết giờ mồi thì dừng |
+
+Câu được bịch mồi thì tool báo ngay và cho biết bạn đang có mấy bịch (ô bịch đỏ bên phải hồ). Tool không bao giờ tự xả mồi, muốn xả lúc nào, bao nhiêu thì bạn tự bấm.
+
+Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, lần sau gặp lại là qua ngay. Game văng hay LDPlayer tự sập thì tool mở lại rồi chơi tiếp, mất mạng thì chờ có mạng lại, nên treo cả ngày cũng được. Riêng bản Trung thì tool không tự tắt game, vì mở lại là phải gõ mật khẩu. Tool không bấm nút nào có giá tiền.
 
 ## Gặp trục trặc
 

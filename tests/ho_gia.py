@@ -83,6 +83,27 @@ def idle(rods, times, gift=False, bags=0):
     return img
 
 
+def baited(img, left, luck, ticking=True):
+    """Lúc mồi còn tác dụng: đồng hồ đen đếm ngược dưới cỏ bốn lá, đúng chỗ và cỡ thấy trong phim của người chơi khác, và số may mắn trên cỏ."""
+    img = img.copy()
+    cv2.rectangle(img, (76, 1186), (116, 1234), (40, 190, 120), -1)
+    cv2.putText(img, str(luck), (82, 1224), cv2.FONT_HERSHEY_DUPLEX, 1.2, (150, 250, 250), 4)
+    if ticking:
+        cv2.line(img, (58, 1271), (132, 1271), (12, 11, 10), 34)
+        cv2.circle(img, (62, 1271), 10, (250, 250, 250), 3)
+        cv2.putText(img, f"{int(left) // 60:02d}:{int(left) % 60:02d}", (80, 1280), cv2.FONT_HERSHEY_DUPLEX, 0.72, (250, 250, 250), 2)
+    return img
+
+
+def offer(img):
+    """Bảng trắng hiện ra khi người chơi bấm vào ô bịch mồi: hồ vẫn sáng, nút xanh vẫn còn, trên bảng có nút xả."""
+    img = img.copy()
+    cv2.rectangle(img, (546, 740), (888, 1139), (250, 250, 250), -1)
+    cv2.rectangle(img, (576, 913), (852, 999), (70, 215, 130), -1)
+    cv2.rectangle(img, (576, 1016), (852, 1100), (40, 150, 250), -1)
+    return img
+
+
 @lru_cache(maxsize=None)
 def empty_bar():
     """(màn kéo cá không có con trượt và vùng vàng, dải có thanh kéo, hình con trượt, chỗ nào là con trượt)."""
@@ -152,7 +173,7 @@ class View:
 class Lake:
     def __init__(self, clock, seed=1, rods=10, times=1, phase="rảnh", drawn=True, mix=MIX, lag=(0.045, 0.01), spike=0.0,
                  long=0.4, frame=0.018, age=0.009, speed=296, deaf=0.0, gift_every=0, empty="im", errors=(), tile=True, brief=2.0, stall=(),
-                 gift=False, remind=False, dull=False, early=0, label=False, bags=0, quick=False, jerk=0):
+                 gift=False, remind=False, dull=False, early=0, label=False, bags=0, quick=False, jerk=0, baits=(), ticking=True, left_open=0):
         self.c, self.rng, self.drawn, self.mix = clock, random.Random(seed), drawn, mix
         self.rods, self.times, self.steps = rods, times, STEPS
         self.lag, self.spike, self.long, self.frame, self.age, self.speed = lag, spike, long, frame, age, speed
@@ -162,6 +183,8 @@ class Lake:
         self.brief, self.stall = brief, stall   # bảng cá nhỏ hiện mấy giây rồi tự đóng; mạng đứng từ giây nào tới giây nào
         self.t, self.queue, self.shots, self.used = clock.t, [], 0, 0
         self.gift, self.running, self.bags = gift, True, bags
+        self.plan, self.fed, self.ticking = [clock.t + s for s in baits], [], ticking   # người chơi xả mồi lúc nào; các bịch đang có tác dụng hết lúc nào; game có vẽ đồng hồ không
+        self.left_open, self.when = left_open and clock.t + left_open, []   # từ lúc này người chơi mở bảng xả mồi rồi bỏ đó; thả cần lúc nào
         self.label = label             # lúc chờ cá vẫn hiện số cần, phòng khi bản game mới đổi như vậy
         self.early = clock.t + early   # tới lúc này sự kiện mới mở, trước đó ô sự kiện ghi "Lập Đội"
         self.remind, self.dull = remind, dull   # có lời nhắc nhận quà che hệ số nhân; không đủ cần cho hệ số nhân thì nút xám
@@ -222,8 +245,20 @@ class Lake:
         self.go("tắt")
 
     # ---- luật của hồ ----
+    def offered(self):
+        """Người chơi đang mở bảng xả mồi: hai giây trước mỗi lần xả, hoặc mở rồi bỏ đó."""
+        return bool(self.plan) and self.plan[0] - 2 < self.t or 0 < self.left_open < self.t
+
+    def lucky(self):
+        """Các bịch mồi đang có tác dụng còn mấy giây."""
+        while self.plan and self.plan[0] <= self.t:
+            self.fed.append(self.plan.pop(0) + 600)
+            self.bags -= 1
+        return [end - self.t for end in self.fed if end > self.t]
+
     def live(self, t):
         """Cho hồ chạy tới lúc t: tới đâu xử lý cú bấm và việc hết giờ tới đó."""
+        self.lucky()
         while True:
             tap = min(self.queue, default=None)
             if tap and tap[0] <= min(t, self.end):
@@ -292,12 +327,16 @@ class Lake:
         p, near = self.phase, lambda at, r=45: abs(x - at[0]) < r and abs(y - at[1]) < r
         cast = np.hypot(x - fish.CAST[0], y - fish.CAST[1]) < 105
         self.tally["bấm"] += 1
+        if p in ("rảnh", "chờ") and self.offered():   # chạm ra ngoài là bảng xả mồi đóng mất
+            self.tally["phá bảng xả mồi"] += not self.left_open
+            self.left_open = 0
         if p == "rảnh":
             if cast and any(a < self.t - 1000 < b for a, b in self.stall):
                 self.tally["mạng đứng"] += 1
             elif cast and self.rods >= self.times:
                 self.rods, self.used = self.rods - self.times, self.used + self.times
                 self.casts.append(self.times)
+                self.when.append(self.t)
                 self.kind = self.rng.choices(list(self.mix), self.mix.values())[0]
                 self.page = self.rng.choice(PAGES[self.kind])[0]
                 self.go("chờ", self.rng.uniform(3, 8))
@@ -320,6 +359,8 @@ class Lake:
         elif p in ("chờ", "bay", "mở thanh", "lóa", "đứng"):
             self.tally["bấm thừa"] += 1
             self.tally["thoát nhầm"] += near(fish.CLOSE)
+            if p == "chờ" and near(fish.CLOSE):
+                self.go("pinball")
         elif p == "cắn" and cast:
             self.hook()
         elif p == "kéo" and cast:
@@ -384,6 +425,10 @@ class Lake:
             if self.dull and self.rods < self.times:
                 img = img.copy()
                 img[1165:1410, 302:590] = real("doi")[1165:1410, 302:590]
+            if fed := self.lucky():
+                img = baited(img, min(fed), 2 + len(fed) if self.ticking else 4 + len(fed), self.ticking)
+            if self.offered():
+                img = offer(img)
             return img if p == "rảnh" else (img * (0.4 + 0.6 * since / 0.25)).astype(np.uint8)
         if p == "kéo" or p == "đứng" and since > 0.3:
             return pulling(self.stay if p == "đứng" else self.marker(self.t), self.lo, self.hi)
@@ -434,6 +479,7 @@ def eyes_off(monkeypatch):
     for name in ("button", "biting", "bar", "dark"):
         monkeypatch.setattr(fish, name, lambda v, name=name: getattr(v, name))
     monkeypatch.setattr(fish, "has_gift", lambda v: False)
+    monkeypatch.setattr(fish, "offered", lambda v: False)
     monkeypatch.setattr(fish, "prize", lambda v: None)
     monkeypatch.setattr(fish, "cross", lambda v: False)
     monkeypatch.setattr(fish.Fisher, "titled", lambda self, v: True)

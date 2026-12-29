@@ -49,11 +49,11 @@ LOGIN = ["google", "facebook", "apple", "matkhau", "password", *keys("dang_nhap"
 WAITS = ["dangtai", "dangnap", "dangketnoi", "dangcapnhat", "vuilongcho", "vuilongdoi", "loading", *keys("dang_nap")]
 CALM, EXPLORE, RESTLESS = 3, 8, 12   # màn đứng yên mấy giây thì mở sổ ra xem; chưa có trong sổ thì chờ tới đây mới tự thử; màn cứ động đậy thì chờ thêm
 LOADING = 150         # game vừa mở, hoặc còn đang tải, thì chưa được tắt đi mở lại; chữ "Đang tải" cũng chỉ chờ chừng này
-PATIENCE = 2 * 3600   # kẹt một chỗ lâu chừng này mới chịu dừng
+PATIENCE = 24 * 3600   # kẹt một chỗ lâu chừng này mới chịu dừng: treo cả đêm thì chẳng có ai bấm Bắt đầu lại
 SAME = 0.6            # chừng này phần chữ giống nhau là cùng một màn
 FULL = 100            # sổ giữ nhiều nhất mấy mục, mục lâu không gặp bỏ trước
 REOPEN = "tắt game mở lại"
-NAPS = [0.5, 3, 10, 60] + [300] * 8   # chữa lần thứ mấy thì nghỉ mấy giây trước, hết danh sách mới dừng
+NAPS = [0.5, 3, 10, 60] + [300] * 280   # chữa lần thứ mấy thì nghỉ mấy giây trước, hết danh sách (chừng một ngày) mới dừng
 
 
 class Paused(Exception):
@@ -213,7 +213,7 @@ class Escape:
         """Game vừa được mở: chờ nó nạp. Cứ mở lên là tắt thì trả về số giây nên chờ thêm trước lần mở sau."""
         self.begin = self.begin or self.clock()
         self.opened, self.hush, self.launches = self.clock(), self.clock() + 45, self.launches + 1
-        if self.launches > 20:
+        if self.launches > 150:   # chừng một ngày
             raise Stop("mở game mãi không lên, có thể game cần cập nhật.")
         return min(600, 10 * 2 ** (self.launches - 3)) if self.launches > 3 else 0
 

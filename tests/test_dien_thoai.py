@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import chat_gia
+import ho_gia
 from coc import arrange, climb, fish, learn, phone, rally
 from coc.device import DeviceError
 from coc.long import GROW, Long
@@ -157,6 +158,10 @@ def test_mau_trum_va_cau_ca_tren_may_dai(tall, top):
     assert fish.button(img) == "tím" and fish.bar(img) == pytest.approx(fish.bar(picture(REAL / "ca-can.jpg")), abs=3) if fish.bar(img) else fish.biting(img)
     again = p.rows(np.zeros_like(img), fish.BAR)
     assert np.abs(again[950:1560].astype(int) - img[950:1560]).mean() < 6 and not again[:900].any()
+    idle = picture(REAL / "ca-ranh.jpg")   # người chơi mở bảng xả mồi, rồi đồng hồ mồi hiện dưới cỏ bốn lá
+    for img, asking in ((idle, False), (ho_gia.offer(idle), True), (ho_gia.baited(idle, 595, 6), False)):
+        view = Long(top).look(stretch(img, "câu", tall, top))
+        assert fish.button(view) == "xanh" and fish.offered(view) == asking and bool(fish.timer(view)) == (not asking and img is not idle)
 
 
 @pytest.mark.parametrize("down", [0, 60, 130])
@@ -541,8 +546,13 @@ def test_chay_va_dung(reader, monkeypatch):
     monkeypatch.setattr(climb.Climber, "step", lambda self, img: self.log(f"{img.shape} {self.tries}"))
     phone.run(hands, "Chạy ải", json.dumps({"rounds": 0, "link": 2, "tries": 7, "relearn": False, "rally": True}))
     assert hands.app == climb.GAME and said[0] == "(1600, 900, 3) 7" and said[1] == "Đã dừng."
-    assert phone.now.job.rally and phone.now.job.escape.whole == phone.now.whole and hands.result == said[-2] == "Lần này qua được 0 ải, xin vào 0 tổng tiến công."
+    assert phone.now.job.rally and phone.now.job.escape.whole == phone.now.whole and hands.result == said[-2] == "Lần này qua được 0 ải, xin vào 0 tổng tiến công, được vào đánh và nhận thưởng 0 trận."
     assert said[-1].startswith("Tốc độ của máy: nhìn màn hình mất")
+    said.clear()
+    hands.app = "com.miui.home"
+    monkeypatch.setattr(fish.Fisher, "step", lambda self, img: self.log(f"{self.keep} {self.limit} {self.bait}"))
+    phone.run(hands, "Câu cá", json.dumps({"casts": 5, "keep": 30}))   # vừa vá xong, app còn đưa danh sách ô của bản trước
+    assert "30 0 False" in said, said
     said.clear()
     phone.run(hands, "Tool lạ", "{}")
     assert said and said[0].startswith("Lỗi") and hands.result.startswith("Bị lỗi")

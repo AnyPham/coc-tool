@@ -46,14 +46,14 @@ def shaky(e):
 
 
 def hold_on(e, failed, log, wait):
-    """Lỗi do máy thì chờ rồi thử lại, chừng 10 phút vẫn vậy mới dừng."""
-    if failed > 70:
+    """Lỗi do máy thì chờ rồi thử lại, chừng một ngày vẫn vậy mới dừng."""
+    if failed > 1500:
         raise Stop(str(e))
     if failed == 3:
         log(f"   Máy trả lời lỗi, tool đang thử lại: {str(e)[:200]}")
     if failed == 10:
         log("Máy không phản hồi, tool chờ nó chạy lại.")
-    wait(3 if failed < 10 else 10)
+    wait(3 if failed < 10 else 10 if failed < 70 else 60)
 
 
 def load(path):

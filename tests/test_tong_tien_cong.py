@@ -1,6 +1,7 @@
 """Tổng tiến công: nhìn ảnh thật (bản Trung chụp trên MuMu 27/12/2026, bản Việt trên LDPlayer 28/12), còn luồng thì chạy với game giả."""
 import itertools
 import os
+import random
 import subprocess
 import sys
 import time
@@ -12,6 +13,8 @@ import pytest
 
 import chat_gia
 from coc import climb, learn, rally
+from coc.climb import BACK
+from coc.device import DeviceError
 from coc.rally import CHAT, EMPTY, GOLD, HEAD, JOIN, NO, ROW, ZOOM, Rally, Watcher, bars, cards, clocks, hidden, horn, pile
 from doc_nho import quick_reader
 
@@ -54,6 +57,9 @@ class May:
     def tap(self, x, y):
         self.taps.append((x, y))
         self.at = next((to for (at, tx, ty), to in self.moves.items() if at == self.at and abs(tx - x) < 40 and abs(ty - y) < 40), self.at)
+
+    def hit(self, x, y):
+        self.tap(x, y)
 
     def swipe(self, x1, y1, x2, y2, ms):
         """Kéo ở cột kênh chat hay ở giữa màn hình thì sang màn ghi trong moves: (màn, 72 hay 0, 1 là kéo xuống, -1 là kéo lên)."""
@@ -103,7 +109,8 @@ def test_viet_co_loa_thi_vao_xin_roi_quay_ra(anh, reader):
     w.wait = lambda seconds: w.check()
     for _ in range(2):
         w.step(may.screenshot())
-    assert may.at == "nha" and w.summary() == "Lần này xin vào 1 tổng tiến công." and may.taps.count(JOIN) == 1, (may.at, may.taps, said)
+    assert may.at == "nha" and w.summary() == "Lần này xin vào 1 tổng tiến công, được vào đánh và nhận thưởng 0 trận, còn 1 trận chưa tới giờ đánh.", (may.at, said)
+    assert may.taps.count(JOIN) == 1, (may.at, may.taps, said)
     may.taps.clear()
     w.step(may.screenshot())   # hết loa thì đứng yên
     assert not may.taps
@@ -437,6 +444,174 @@ def test_viet_loa_keu_la_co_tran_moi_nen_lan_nao_cung_xem_chat(anh, chat, reader
     assert seen == [1, 2, 3] and w.rally.joined == 0, (seen, may.taps, said)
 
 
+# ---- đếm kết quả, treo cả ngày ----
+def test_viet_tran_da_xin_danh_xong_thi_ghe_xem_ket_qua_roi_dem(anh, reader, clock):
+    """30/12: nhật ký chỉ ghi xin vào mấy trận, không cho biết được vào đánh mấy trận và thưởng bao nhiêu. Bảng kết quả chỉ hiện ở bản đồ,
+    nên hết loa thì chờ trận đánh xong rồi ghé vào đọc một lần."""
+    may = May(anh, "nha", {("nha", *GOLD): "tổng xong", ("tổng xong", *climb.DONE): "ban-do-vang", ("ban-do-vang", *climb.CLOSE): "nha"})
+    w = Watcher(may, reader, (said := []).append)
+    w.wait = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    w.rally.at = "bảng"
+    w.rally.got(290)
+    while clock[0] < 1e9 + 290 + rally.FOUGHT:
+        w.step(may.screenshot())
+    assert not may.taps and "còn 1 trận chưa tới giờ đánh" not in w.summary(), (may.taps, said)
+    for _ in range(60):
+        w.step(may.screenshot())
+    assert may.taps == [GOLD, climb.DONE, climb.CLOSE] and may.at == "nha", (may.taps, said)   # chỉ vào một lần, không lục chat
+    assert "hạng 3, được thưởng 63 huy hiệu" in said[-1] and w.summary() == "Lần này xin vào 1 tổng tiến công, được vào đánh và nhận thưởng 1 trận, tổng cộng 63 huy hiệu.", said
+
+
+def test_viet_xin_ma_khong_duoc_duyet_thi_ghe_xem_mot_lan_roi_thoi(anh, reader, clock):
+    may = May(anh, "nha", {("nha", *GOLD): "ban-do-vang", ("ban-do-vang", *climb.CLOSE): "nha"})
+    w = Watcher(may, reader, (said := []).append)
+    w.wait = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    w.rally.got(100), w.rally.got(290)
+    while clock[0] < 1e9 + 290 + rally.FOUGHT + 150:
+        w.step(may.screenshot())
+    assert may.taps == [GOLD, climb.CLOSE] and "được vào đánh và nhận thưởng 0 trận" in w.summary() and "chưa duyệt" in said[-1], (may.taps, said)
+
+
+def test_viet_dung_canh_thi_loa_vua_keu_la_vao(anh, reader, clock):
+    """Có trận chỉ 4 chỗ: đứng canh thì liếc cái loa liên tục. Máy phải chụp bằng lệnh của Android thì liếc thưa, vì chụp nhiều là LDPlayer hết bộ nhớ."""
+    begin, looks, slow = clock[0], [], [0]
+    may = May(anh, "nha", {})
+    def shot():
+        looks.append(clock[0])
+        clock[0] += slow[0]
+        return anh["loa" if clock[0] >= begin + 1 else "nha"]
+    may.screenshot = shot
+    w = Watcher(may, reader, print)
+    w.wait = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    w.rally.guard(2)
+    assert 1 <= clock[0] - begin < 1.4, clock[0] - begin
+    begin, slow[0] = 1e12, 0.5   # từ đây không còn loa
+    looks.clear()
+    for _ in range(30):
+        w.rally.guard(2)
+    assert len(looks) < 5, len(looks)
+
+
+class Ngay(May):
+    """Một ngày của game giả: người trong liên minh mở trận lúc nào thì loa kêu lúc đó, trận nào được duyệt thì đánh xong có bảng kết quả chờ ở bản đồ.
+    Giữa chừng có lúc game tự tắt, giả lập đứng hình mấy tiếng, bảng tin hiện đè lên, nút bấm không ăn."""
+    def __init__(self, anh, clock, seed, card):
+        super().__init__(anh, "nha", {})
+        self.clock, self.rng, self.card, self.begin = clock, random.Random(seed), card, clock[0]
+        self.opened, t = [], clock[0] + 60   # [lúc mở, lúc đánh, lúc xin]
+        while t < self.begin + 86400:
+            self.opened.append([t, t + 300, None])
+            t += self.rng.choice((25, 90, 400, 1500, 4000))
+        self.later, self.live = [*self.opened], []   # các trận chưa mở; các trận đang chờ đánh hay đang đánh
+        self.boards, self.shown = [], 0   # bảng kết quả đang chờ; đã cho xem mấy bảng
+        self.fell = [(self.begin + a, self.begin + b) for a, b in ((9000, 9040), (20000, 31000), (60000, 60300))]   # giả lập đứng hình từ lúc nào tới lúc nào
+        self.crash = [self.begin + s for s in (4000, 40000, 70000)]
+        self.news = [self.begin + s for s in range(2500, 86400, 7000)]   # bảng tin
+        self.ready, self.gap, self.running = 0, 0, True   # lúc nào chuyển cảnh xong; đóng một bảng kết quả rồi thì tới lúc này mới hiện bảng nữa
+
+    def new(self):
+        """Các trận còn xin được."""
+        while self.later and self.later[0][0] <= self.clock[0]:
+            self.live.append(self.later.pop(0))
+        return [r for r in self.live if self.clock[0] < r[1] and not r[2]]
+
+    def screenshot(self):
+        now = self.clock[0]
+        if any(a < now < b for a, b in self.fell):
+            self.clock[0] += 5
+            raise DeviceError("Giả lập không phản hồi.")
+        if self.crash and now > self.crash[0]:
+            self.crash.pop(0)
+            self.running, self.at = False, "tắt"
+        if self.at == "nạp" and now > self.ready:
+            self.at = "nha"
+        if self.at == "nha" and self.news and now > self.news[0]:
+            self.news.pop(0)
+            self.at = "tin-ngay"
+        for r in [r for r in self.live if now > r[1] + 120]:   # đánh xong: ba phần tư số trận đã xin là được duyệt
+            self.live.remove(r)
+            self.boards += [r] * (r[2] is not None and self.rng.random() < 0.75)
+        if now < self.ready or self.at in ("tắt", "nạp"):
+            return self.anh["trống" if self.at in ("tắt", "nạp") else "bản đồ đang tải"]
+        if self.at == "nha":
+            return self.anh["loa" if self.new() else "nha"]
+        if self.at == "bản đồ":
+            return self.anh["tổng xong" if self.boards and now > self.gap else "thẻ" if self.new() else "ban-do-vang"]
+        return self.anh[self.at]
+
+    def front(self):
+        if any(a < self.clock[0] < b for a, b in self.fell):
+            raise DeviceError("Giả lập không phản hồi.")
+        return climb.GAME if self.running else "launcher"
+
+    def open(self, package):
+        self.running, self.at, self.ready = True, "nạp", self.clock[0] + 40
+
+    def close(self, package):
+        self.running, self.at = False, "tắt"
+
+    def cards(self, *seen):
+        return [(*self.card, int(r[1] - self.clock[0])) for r in self.new()] if self.at == "bản đồ" and not (self.boards and self.clock[0] > self.gap) else []
+
+    def tap(self, x, y):
+        self.clock[0] += 0.03
+        near = lambda at: abs(x - at[0]) < 40 and abs(y - at[1]) < 60
+        if self.clock[0] < self.ready or self.rng.random() < 0.1:   # đang chuyển cảnh, hay game bỏ sót cú bấm
+            return
+        def to(at, seconds):
+            self.at, self.ready = at, self.clock[0] + seconds
+        if self.at == "nha" and near(GOLD):
+            to("bản đồ", self.rng.uniform(1, 4))
+        elif self.at == "tin-ngay":
+            to("nha", 0.3)
+        elif self.at == "bản đồ" and self.boards and self.clock[0] > self.gap:
+            if near(climb.DONE):
+                self.boards.pop(0)
+                self.shown, self.gap = self.shown + 1, self.clock[0] + 1.2
+                to("bản đồ", 0.3)
+        elif self.at == "bản đồ" and self.new() and near(self.card):
+            self.one = self.new()[0]
+            to("bảng", 0.5)
+        elif self.at == "bản đồ" and near(climb.CLOSE):
+            to("nha", self.rng.uniform(1, 2))
+        elif self.at == "bảng" and near(JOIN):
+            self.one[2] = self.clock[0]
+            to("bảng đã xin", 0.2)
+        elif self.at in ("bảng", "bảng đã xin") and near(BACK):
+            to("bản đồ", 0.4)
+
+
+def test_viet_treo_ca_ngay(anh, reader, clock, monkeypatch, tmp_path, seed=1):
+    """30/12: "có thể là tôi sẽ treo cả ngày luôn, tôi không muốn có bất kỳ trường hợp bị lỗi nào". Giả lập đứng hình 3 tiếng cũng phải tự chạy lại."""
+    (x, y, _), = cards(reader.read(anh["thẻ"]))
+    may = Ngay(anh | {"trống": np.full((1600, 900, 3), 60, np.uint8)}, clock, seed, (x, y))
+    looks = {id(may.anh["loa"])}
+    monkeypatch.setattr(rally, "horn", lambda img: id(img) in looks)
+    for name in ("clocks", "cards"):
+        monkeypatch.setattr(rally, name, may.cards)
+    monkeypatch.setattr(rally, "clouded", lambda img: False)
+    monkeypatch.setattr(learn, "BOOK", tmp_path / "so.json"), monkeypatch.setattr(learn, "STUCK", tmp_path / "la.png"), monkeypatch.setattr(learn, "ERRORS", tmp_path / "loi.txt")
+    w = Watcher(may, reader, lambda s: said.append((clock[0], s)))
+    said = []
+    def wait(seconds):
+        clock[0] += seconds
+        if clock[0] > may.begin + 86400:
+            w.stop()
+        w.check()
+    w.wait = wait
+    w.run()
+    lines = [s for _, s in said]
+    assert lines[-2] == "Đã dừng." and clock[0] > may.begin + 86400, lines[-5:]
+    asked = [r for r in may.opened if r[2]]
+    blind = lambda r: any(a - 60 < r[0] < b + 60 for a, b in may.fell) or any(may.begin + s - 60 < r[0] < may.begin + s + 400 for s in (4000, 40000, 70000))
+    missed = [r for r in may.opened if not r[2] and not blind(r)]
+    assert not missed and w.rally.joined == len(asked) > 50, (len(missed), w.rally.joined, len(asked), lines[-30:])
+    slow = sorted(r[2] - r[0] for r in asked if not blind(r))
+    assert slow[len(slow) // 2] < 6 and slow[-1] < 40, slow   # loa vừa kêu là vài giây sau đã xin xong
+    assert w.rally.fought == may.shown and w.rally.medals == 63 * may.shown > 63 * 30 and len(may.boards) <= 2, (w.rally.fought, may.shown, len(may.boards))
+    assert f"được vào đánh và nhận thưởng {may.shown} trận, tổng cộng {63 * may.shown} huy hiệu" in lines[-1]
+
+
 # ---- bản Trung ----
 CODE = r'''
 import os, sys, time
@@ -462,6 +637,7 @@ class May:
             self.at = self.at if self.clouds else "tong-moi"
         return anh[self.at]
     def front(self): return climb.GAME
+    def hit(self, x, y): self.tap(x, y)
     def tap(self, x, y):
         self.taps.append((x, y))
         for (a, tx, ty), to in self.moves.items():
@@ -605,7 +781,9 @@ w = Watcher(May("tran-auto", {("tran-auto", *climb.HIDE): "nha-loa", **duong}), 
 w.wait = lambda s: w.check()
 for _ in range(2):
     w.step(w.device.screenshot())
-assert w.device.at == "nha-danh" and w.summary() == "Lần này xin vào 1 tổng tiến công."
+assert w.device.at == "nha-danh" and w.summary() == ("Lần này xin vào 1 tổng tiến công, được vào đánh và nhận thưởng 1 trận, tổng cộng 23 huy hiệu, "
+                                                     "còn 1 trận chưa tới giờ đánh."), w.summary()
+assert any("hạng 9, được thưởng 23 huy hiệu" in str(s) for s in said), said
 print("XONG")
 '''
 

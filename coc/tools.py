@@ -25,6 +25,10 @@ class Tool:
     numbers: list = field(default_factory=list)    # (tên, nhãn, mặc định, nhỏ nhất, lớn nhất)
     switches: list = field(default_factory=list)   # (tên, nhãn, bật sẵn)
 
+    def usual(self):
+        """Các ô cài đặt lúc chưa ai chỉnh."""
+        return {key: value for key, _, value, *_ in self.numbers} | {key: on for key, _, on in self.switches}
+
 
 def artifacts(device, reader, log, v):
     if not v["watch"]:
@@ -52,7 +56,7 @@ def rallies(device, reader, log, v):
 
 def fishing(device, reader, log, v):
     must_be_checked("Câu cá")
-    return Fisher(device, reader, log, casts=v["casts"], times=v["times"], keep=v["keep"], claim=v["claim"])
+    return Fisher(device, reader, log, limit=v["rods"], times=v["times"], keep=v["keep"], claim=v["claim"], bait=v["bait"])
 
 
 TOOLS = [
@@ -70,13 +74,15 @@ TOOLS = [
           ("tries", "Mỗi ải đánh tối đa (trận)", 300, 1, 999)],
          [("relearn", "Ghi nhớ lại thẻ thú (khi có thú mới)", False),
           ("rally", "Chạy song song: canh tổng tiến công, trận đánh chạy ngầm", False)]),
-    Tool("Câu cá", "Bấm Bắt đầu là tool tự vào Cuộc Thi Câu Cá, câu tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ. "
+    Tool("Câu cá", "Bấm Bắt đầu là tool tự vào Cuộc Thi Câu Cá rồi câu, sự kiện chưa mở thì nó chờ tới giờ. "
                    "Hệ số nhân 10 thì mỗi lần câu tốn 10 cần và điểm nhân 10. "
-                   "Câu được bịch mồi thì tool báo bạn đang có mấy bịch, không bao giờ tự xả.", fishing,
-         [("casts", "Số lần câu (0 = tới khi hết cần)", 0, 0, 99999),
-          ("times", "Hệ số nhân (0 = để như trong game)", 0, 0, 500),
-          ("keep", "Giữ lại ít nhất (cần câu)", 0, 0, 99999)],
-         [("claim", "Tự nhận quà ở các mốc, có cần câu tốt hơn", False)]),
-    Tool("Tổng tiến công", "Đứng ở màn chính canh loa báo, có người mở tổng tiến công là tự vào xin tham gia. "
+                   "Tool không bao giờ tự xả mồi, chỉ báo bạn đang có mấy bịch: bạn tự xả trong game rồi tool câu.", fishing,
+         [("keep", "Chừa lại bao nhiêu cần", 0, 0, 99999),
+          ("times", "Hệ số nhân cần (0 = để như trong game)", 0, 0, 500),
+          ("rods", "Câu bao nhiêu cần thì dừng (0 = câu tới hết)", 0, 0, 99999)],
+         [("bait", "Chỉ câu trong 10 phút xả mồi, hết giờ là dừng", False),
+          ("claim", "Tự nhận quà ở các mốc, có cần câu tốt hơn", False)]),
+    Tool("Tổng tiến công", "Đứng ở màn chính canh loa báo, có người mở tổng tiến công là vào xin tham gia ngay. "
+                           "Xin rồi phải được người mở trận duyệt mới vào đánh. Đánh xong tool ghi hạng và số huy hiệu được thưởng, cộng dồn lại. "
                            "Muốn vừa đánh ải vừa canh thì bật công tắc ở tool Chạy ải.", rallies),
 ]

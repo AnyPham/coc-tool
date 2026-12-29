@@ -1,5 +1,18 @@
 [
  {
+  "so": 19,
+  "ngay": "30/12/2026",
+  "app": 16,
+  "moi": [
+   "Tổng tiến công: giờ biết được bạn vào đánh và nhận thưởng mấy trận, hạng mấy, được bao nhiêu huy hiệu, chứ không chỉ đếm số lần xin vào. Trên máy tính có dòng chữ vàng cộng dồn ngay trên ô nhật ký, trên điện thoại thì bấm nút nổi là thấy.",
+   "Tổng tiến công nhanh hơn: tool canh loa liên tục, loa vừa kêu là vào xin ngay, bớt hẳn các khoảng đứng chờ.",
+   "Câu cá: ba ô cài đặt nói thẳng ra là chừa lại bao nhiêu cần, hệ số nhân cần, câu bao nhiêu cần thì dừng.",
+   "Câu cá: thêm công tắc Chỉ câu trong 10 phút xả mồi. Bật lên thì tool đứng chờ, bạn xả mồi xong là nó câu, hết giờ mồi thì dừng. Tool vẫn không bao giờ tự xả.",
+   "Treo cả ngày: mất mạng, giả lập đứng hình hay game bảo trì thì tool chờ rồi tự chạy lại, không bỏ cuộc sau vài chục phút như trước. Tool còn chạy thì máy tính không tự ngủ.",
+   "Bản Trung: câu cá bị kẹt thì tool ra khỏi hồ rồi vào lại chứ không tắt game, bạn khỏi phải gõ lại mật khẩu."
+  ]
+ },
+ {
   "so": 18,
   "ngay": "30/12/2026",
   "app": 16,

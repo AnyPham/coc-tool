@@ -100,7 +100,7 @@ def button(bubble, monkeypatch):
     hole = SimpleNamespace(left=500, right=580)
     b.__dict__.update(
         hands=MagicMock(), windows=MagicMock(), view=MagicMock(), button=MagicMock(), text=MagicMock(), bar=None, kept=MagicMock(), scale=3,
-        at=SimpleNamespace(x=30, y=20, height=90, flags=8), tall=90, size=114, strip=True, home=(30, 20), high=164, up=True, held=False, moved=False,
+        at=SimpleNamespace(x=30, y=20, height=90, flags=8, layoutInDisplayCutoutMode=3), tall=90, size=114, strip=True, home=(30, 20), high=164, up=True, held=False, moved=False,
         start=(0, 0), quiet=0, thin=0, ink=None, wrong=0, box=None, phone=None, next=None, now=now, later=later, opened=0)
     b.hands.getCutout().getBoundingRects().toArray.return_value = [hole]
     b.text.getMaxWidth.return_value = 240
@@ -139,6 +139,21 @@ def test_bam_thi_mo_cua_so_nho_keo_thi_di_theo_ngon_tay(button):
     b.touched(0, 200, 60)
     b.touched(3, 200, 60)   # Android cắt ngang: không phải bấm
     assert b.opened == 1 and not b.taken()
+
+
+def test_cua_so_nho_cho_biet_da_lam_duoc_gi(button, bubble):
+    """30/12: muốn biết đã vào đánh mấy trận, được thưởng bao nhiêu thì bấm nút nổi là thấy, khỏi vào app lục nhật ký."""
+    total, last = "Lần này xin vào 3 tổng tiến công, được vào đánh và nhận thưởng 1 trận, tổng cộng 63 huy hiệu.", "Đã xin vào tổng tiến công thứ 3."
+    bubble.Look.card.return_value.getMeasuredHeight.return_value = 700
+    bubble.Run.getTool.return_value, bubble.Run.getLast.return_value = "Tổng tiến công", last
+    said = lambda: [c.args[1] for c in bubble.Look.words.call_args_list]
+    button.phone = SimpleNamespace(job=SimpleNamespace(summary=lambda: total))
+    bubble.Bubble.open(button)
+    assert button.box and said()[:3] == ["Tổng tiến công đang tạm nghỉ", total, last]
+    bubble.Look.words.reset_mock()
+    button.phone = None   # tool còn đang nạp, chưa có gì để kể
+    bubble.Bubble.open(button)
+    assert said()[:3] == ["Tổng tiến công đang tạm nghỉ", last, "Dừng"]
 
 
 def test_may_khong_co_tai_tho_thi_dat_dau_cung_duoc(button):
