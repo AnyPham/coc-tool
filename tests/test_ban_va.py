@@ -33,6 +33,7 @@ def test_danh_sach_cac_ban():
     code = int(re.search(r"versionCode = (\d+)", (gom.ROOT / "android/app/build.gradle.kts").read_text("utf-8"))[1])
     assert numbers == sorted(set(numbers), reverse=True) and all(v["app"] <= v["so"] and v["moi"] and re.fullmatch(r"\d\d/\d\d/20\d\d", v["ngay"]) for v in all_)
     assert all_[0]["app"] <= code <= all_[0]["so"]   # app vừa dựng phải chạy được bản mới nhất, và không mang số lớn hơn bản đó
+    assert all("gỡ app" in " ".join(v["moi"]) for v in all_ if v["app"] == v["so"] >= 16)   # máy Xiaomi không cho cài đè: bản nào bắt tải app mới thì phải nhắc
 
 
 def test_trang_tai_ghi_dung_so_ban_dang_co():
