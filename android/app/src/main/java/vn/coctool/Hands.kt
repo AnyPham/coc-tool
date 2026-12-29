@@ -191,7 +191,7 @@ class Hands : AccessibilityService() {
         listOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)
 
     fun say(line: String) { Run.say(line); refresh() }
-    fun done(text: String) { Run.done(this, text); refresh() }
+    fun done(text: String) = Run.done(text)
     fun refresh() = bar.refresh()
 
     // ---- đọc chữ ----

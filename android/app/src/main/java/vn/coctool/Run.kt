@@ -4,8 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import java.io.File
@@ -34,6 +32,7 @@ object Run {
     @Volatile var tool: String? = null; private set
     @Volatile var last = ""; private set      // lời báo mới nhất
     @Volatile var result = ""; private set    // kết quả của lần vừa xong
+    @Volatile var unread = false              // kết quả đó người dùng chưa xem
     @Volatile var log: File? = null; private set   // nhật ký của lần này
     @Volatile private var stopping = false
     @Volatile private var turn = 0            // lần chạy thứ mấy
@@ -56,10 +55,10 @@ object Run {
     }
 
     /** Chốt kết quả của cả lần chạy. */
-    fun done(c: Context, text: String) {
+    fun done(text: String) {
         result = text
+        unread = true
         write("= $text")
-        Handler(Looper.getMainLooper()).post { Toast.makeText(c, text, Toast.LENGTH_LONG).show() }
     }
 
     /** Tool mà nút trên thanh nổi sẽ chạy: tool chạy gần đây nhất. */
@@ -106,6 +105,7 @@ object Run {
         past(c).drop(KEEP - 1).forEach { it.file.delete() }
         log = File(folder(c), "${Past.FORM.format(Date())}.txt").apply { writeText("$name\n") }
         result = ""
+        unread = false
         tool = name
         why?.let(hands::say)
         hands.say("Bản ${Brain.version(c)}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}. Đang mở game…")
@@ -117,7 +117,7 @@ object Run {
             } catch (e: Throwable) {
                 hands.say("Lỗi: ${e.message}")
             }
-            if (result.isEmpty()) done(hands, if (last.startsWith("Lỗi")) last else "Đã dừng.")
+            if (result.isEmpty()) done(if (last.startsWith("Lỗi")) last else "Đã dừng.")
             tool = null
             Eye.close(hands)
             hands.refresh()

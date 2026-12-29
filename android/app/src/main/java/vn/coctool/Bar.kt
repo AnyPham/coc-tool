@@ -13,7 +13,7 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.widget.LinearLayout
 
-/** Thanh nhỏ nổi trên game: nút chạy/dừng và lời báo mới nhất. Nằm ngang hàng tai thỏ, chỗ game chừa trống. */
+/** Thanh nhỏ nổi trên game: nút chạy/dừng và lời báo mới nhất, nằm ngang hàng tai thỏ, chỗ game chừa trống. Tool dừng thì hiện thêm bảng kết quả giữa game. */
 class Bar(private val home: Hands) {
     private val main = Handler(Looper.getMainLooper())
     private val windows = home.getSystemService(WindowManager::class.java)
@@ -22,6 +22,7 @@ class Bar(private val home: Hands) {
     private val tall = (cutout?.safeInsetTop ?: 0).coerceIn(home.dp(26), home.dp(38))
     @Volatile var place = Rect(); private set   // đang che chỗ nào của màn hình
     private var shown = false
+    private var end: View? = null   // bảng kết quả đang hiện
 
     private val button = home.words("", 13f, Color.WHITE, true).apply {
         gravity = Gravity.CENTER; setPadding(0, 0, 0, 0)
@@ -29,7 +30,7 @@ class Bar(private val home: Hands) {
     }
     private val text = home.words("", 8.5f).apply {
         maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(home.dp(6), 0, home.dp(8), 0); setLineSpacing(0f, 1f)
-        setOnClickListener { home.startActivity(Intent(home, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        setOnClickListener { home.startActivity(app()) }
     }
     private val view = home.row(button, text).apply {
         background = shape(Color.parseColor("#CC12291F"), tall / 2f)
@@ -67,7 +68,25 @@ class Bar(private val home: Hands) {
         if (on && !shown) { at.flags = awake; shown = true; windows.addView(view, at) }
         else if (!on && shown) { shown = false; place = Rect(); windows.removeView(view) }
         else if (on && awake != at.flags) { at.flags = awake; windows.updateViewLayout(view, at) }
+        val told = on && run == null && Run.unread
+        if (told && end == null) end = result().also { windows.addView(it, middle) }
+        else if (!told) end = end?.let { windows.removeView(it); null }
     }.let { }
 
-    fun remove() = main.post { if (shown) { shown = false; place = Rect(); windows.removeView(view) } }.let { }
+    /** Tool vừa dừng: chốt kết quả ngay trên game, để đó tới khi người dùng xem. */
+    private fun result() = home.card(
+        home.words("${Run.wish(home)} đã dừng", 16f, Look.YELLOW, true),
+        home.words(Run.result, 15f).at(top = 6),
+        home.row(home.button("Xem nhật ký", Look.LINE, Look.TEXT, 44) { read(); Run.log?.let { home.startActivity(app().putExtra("xem", it.path)) } }.at(0, weight = 1f, right = 5),
+            home.button("Đóng", tall = 44) { read() }.at(0, weight = 1f, left = 5)).at(top = 12), line = Look.YELLOW)
+
+    private fun read() { Run.unread = false; refresh() }
+    private fun app() = Intent(home, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private val middle = LayoutParams((wide * 0.86f).toInt(), LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
+
+    fun remove() = main.post {
+        if (shown) { shown = false; place = Rect(); windows.removeView(view) }
+        end = end?.let { windows.removeView(it); null }
+    }.let { }
 }

@@ -21,7 +21,7 @@ import numpy as np
 from .ban import GAME
 from .device import DeviceError, beside
 from .learn import Paused
-from .long import TALL, WIDE, Long, bare
+from .long import TALL, WIDE, Long, bare, notch
 from .ocr import Ocr
 from .tools import TOOLS
 from .vision import Reader
@@ -75,8 +75,10 @@ class Phone:
         if self.hands.calling():
             return "Đang có cuộc gọi, tool đứng chờ."
         name, place = self.scene()
-        if place and self.visible():
+        if place and (label := self.label()) == "sáng":
             place = None
+        elif place == "bang" and not label and name not in ASKING:   # bảng của app khác, mà phía dưới cũng không phải game
+            place = "app"
         if place not in PATIENCE:
             self.left = None
             return f"Bạn đang mở {NAMES.get(name, name)}, tool đứng chờ." if place else None
@@ -109,20 +111,28 @@ class Phone:
             self.owners[number] = name
         return name
 
-    def visible(self):
-        """Android nói có app khác nằm trên game: chụp thử, nhãn 18+ của game còn sáng nguyên thì đó chỉ là thứ trong suốt, cứ chơi tiếp."""
+    def label(self):
+        """Android nói có app khác nằm trên: chụp thử xem nhãn 18+ của game. "sáng" là thứ kia trong suốt, cứ chơi tiếp; "mờ" là có bảng đè lên game;
+        None là không thấy game đâu."""
         if not 0 <= time.time() - self.kept[0] < 1:
             self.kept = time.time(), self.picture()
         raw = self.kept[1]
-        return raw is not None and raw.shape[0] > raw.shape[1] and bare(self.small(raw))
+        if raw is None or raw.shape[0] <= raw.shape[1]:
+            return None
+        img = self.small(raw)
+        return "sáng" if bare(img) else None if notch(img) is None else "mờ"
 
     def wait(self):
         begin, told = time.time(), None
-        while not self.stopped and (why := self.busy()):
+        while why := self.busy():
+            if self.stopped:   # bấm dừng lúc đang ở app khác: đừng nhìn vào màn hình của app đó
+                raise DeviceError("đã dừng.")
             if why != told and time.time() - begin > 3:   # game vừa mở thì app cũ còn ở trước màn hình một chút
                 self.hands.say(why)
                 told = why
-            time.sleep(1 if time.time() - begin < 30 else 3)
+            for _ in range(5 if time.time() - begin < 30 else 15):
+                if not self.stopped:
+                    time.sleep(0.2)
             self.hands.fresh()
         if told and not self.left and not self.stopped:
             raise Paused
@@ -284,7 +294,7 @@ class Phone:
     def front(self):
         """Tên gói của app đang mở trên màn hình, None nếu chưa rõ. Bảng hỏi của Android ("android") hiện đè lên game thì vẫn là đang ở trong game."""
         name, place = self.scene()
-        return GAME if place and self.visible() else None if name == "android" else name
+        return GAME if place and self.label() == "sáng" else None if name == "android" else name
 
     def open(self, package):
         """Mở game. Không biết được nó có còn chạy ngầm không, nên coi như mở lại từ đầu."""

@@ -373,6 +373,22 @@ def test_nguoi_dung_mo_app_khac_thi_dung_cho(monkeypatch):
     assert len(hands.strokes) == 1 and p.front() is None
 
 
+def test_dang_o_app_khac_ma_app_do_hien_bang_hoi_thi_van_cho(monkeypatch):
+    """29/12: đang mở COC Tool, bảng "Đã có bản mới" hiện lên thì tool tưởng có bảng đè lên game. Bấm dừng lúc đó thì dừng ngay, đừng coi màn hình của app là màn lạ."""
+    now, said = [0], []
+    hands, p = shown("viet-nha", "thường", 2000, 96, app="vn.coctool")
+    hands.extra, hands.say = [(1, 60, 800, 1020, 1300, "vn.coctool")], said.append
+
+    def sleep(seconds):
+        now[0] += seconds
+        if now[0] > 200:
+            p.stop()
+    monkeypatch.setattr(phone, "time", SimpleNamespace(time=lambda: now[0], sleep=sleep))
+    with pytest.raises(DeviceError, match="đã dừng"):
+        p.screenshot()
+    assert said == ["Bạn đang mở COC Tool, tool đứng chờ."] and now[0] < 200.5 and not hands.strokes
+
+
 ORCA = "com.facebook.orca"
 
 
@@ -468,7 +484,7 @@ def test_co_cuoc_goi_thi_cho(monkeypatch):
     hands, p = shown("ai-21-80", "xếp", 2000, 96)
     hands.busy = 3
     p.screenshot()
-    assert naps == [1, 1, 1]   # chuông reo một chút rồi thôi: chụp tiếp như thường
+    assert sum(naps) == pytest.approx(3)   # chuông reo một chút rồi thôi: chụp tiếp như thường
     said, hands.say = [], lambda text: said.append(text)
     monkeypatch.setattr(phone.time, "time", lambda: len(naps))
     hands.busy = 60

@@ -217,6 +217,7 @@ class MainActivity : Activity() {
     }
 
     private fun one(p: Past): View {
+        if (p.file == Run.log) Run.unread = false
         val text = "${p.tool} ${p.title}\n" + p.lines.joinToString("\n") + (p.result?.let { "\nKết quả: $it" } ?: "")
         return column(title("${p.title}  ${p.tool}"),
             card(words("Kết quả, chạy ${p.long}", 13.5f, Look.SOFT), words(p.result ?: "Máy tắt app giữa chừng, hoặc tool còn đang chạy.", 16f).at(top = 4)).at(top = 16),
@@ -312,8 +313,9 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); wish(intent) }
 
-    /** Mở từ thanh nổi trên game: vào thẳng trang của tool đó rồi chạy. */
+    /** Mở từ thanh nổi trên game: vào thẳng trang của tool đó rồi chạy, hay vào nhật ký của lần vừa xong. */
     private fun wish(intent: Intent) {
+        intent.getStringExtra("xem")?.let { side = it; asking = false; return draw() }
         val t = Tools.all(this).find { it.name == intent.getStringExtra("run") } ?: return
         tool = t; asking = false; side = null
         draw()
@@ -334,7 +336,7 @@ class MainActivity : Activity() {
             }
             val mine = Run.tool == t.name
             val file = if (mine) Run.log else latest
-            if (mine) latest = file
+            if (mine) latest = file else if (Run.log == latest) Run.unread = false   // đang xem kết quả ở đây rồi
             val state = "$file ${file?.length()} $mine"
             if (state != shown) {   // nhật ký có thêm dòng mới vẽ lại
                 shown = state
