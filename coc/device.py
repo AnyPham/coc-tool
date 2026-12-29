@@ -332,12 +332,32 @@ class MumuGrabber:
         del self.links[self.index]   # MuMu vừa tắt hay mở lại: lần sau nối lại
         return None
 
+    def touch(self, x, y):
+        """Chạm thẳng vào màn hình: game nhận sau một phần nghìn giây, lúc nào cũng như nhau. Lệnh ADB mất gần một phần mười giây
+        mà máy bận thì còn lâu hơn. Trả về True nếu MuMu nhận."""
+        dll, link = self.links.get(self.index, (None, 0))
+        if not link or not hasattr(dll, "nemu_input_event_touch_down") or dll.nemu_input_event_touch_down(link, 0, x, y):
+            return False
+        time.sleep(0.02)   # nhấc tay ngay lập tức thì có khi game không kịp thấy
+        return dll.nemu_input_event_touch_up(link, 0) == 0
+
+
+class Done:
+    """Cú bấm đã xong rồi, dùng như lệnh ADB đang chạy."""
+
+    def poll(self):
+        return 0
+
+    def wait(self, timeout=None):
+        return 0
+
 
 class Device:
     def __init__(self, serial, adb=None):
         self.serial = serial
         self.adb = adb or find_adb()
         self.grabber, self.recheck = None, 0
+        self.upright = None, False   # nối với MuMu lần nào, lần đó màn hình của nó có để dọc sẵn không
         self.views, self.tried = {}, 0   # cách xoay ảnh chụp thẳng đã dò được; dò hụt mấy lần rồi
         self.head = 0   # đầu tệp ảnh thô của máy này dài mấy byte, 0 là chưa biết, None là máy không cắt được ảnh
         self.last, self.moved, self.calm = None, 0, 5   # ảnh chụp thẳng vừa rồi, lần cuối nó đổi, đứng im mấy giây thì phải ngờ
@@ -544,8 +564,17 @@ class Device:
         x, y = beside(x, y)
         self.shell([f"input tap {int(x)} {int(y)}"])
 
+    def _direct(self):
+        """MuMu chạm thẳng được không. Nó để nằm ngang rồi game tự xoay dọc thì chỗ chạm có thể lệch, nên cứ bấm qua ADB."""
+        link = isinstance(self.grabber, MumuGrabber) and self.grabber.links.get(self.grabber.index)
+        if link and self.upright[0] != link:   # hỏi một lần lúc thả cần, lần đó chưa phải canh giờ
+            self.upright = link, self._turned() == 0
+        return link and self.upright[1]
+
     def hit(self, x, y):
         """Bấm ngay, khỏi hỏi app nào đang mở: lúc canh kéo cá, trễ một chút là trượt, mà ảnh vừa nhìn đã cho biết đang ở trong game.
-        Không chờ lệnh chạy xong, vì Android 9 mất 0,2 đến 0,4 giây một cú bấm: trả về lệnh đang chạy."""
+        Không chờ lệnh chạy xong, vì Android 9 mất 0,2 đến 0,4 giây một cú bấm: trả về lệnh đang chạy. MuMu thì chạm thẳng, khỏi qua ADB."""
+        if self._direct() and self.grabber.touch(int(x), int(y)):
+            return Done()
         return subprocess.Popen([self.adb, "-s", self.serial, "shell", "input", "tap", str(int(x)), str(int(y))], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)

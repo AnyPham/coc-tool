@@ -1,5 +1,18 @@
 [
  {
+  "so": 18,
+  "ngay": "30/12/2026",
+  "app": 16,
+  "moi": [
+   "Bản Trung câu cá được rồi, làm y như bản Việt.",
+   "Bản Trung vào xin tổng tiến công nhanh như bản Việt, chừng 15 giây một lần. Trước đây có lúc nó mò trong khung chat mất gần một phút.",
+   "Cả hai bản: thẻ tổng tiến công bị mép màn hình cắt mất, hay bị thẻ khác đè một bên, thì tool vẫn thấy và bấm được.",
+   "Cả hai bản: ô đất hết đánh được, game hiện bảng báo thì tool tự bấm Xác Nhận rồi canh tiếp.",
+   "Câu cá: bớt hẳn bấm hụt lúc máy bận. Tool tự đo con trượt đang chạy nhanh chậm thế nào, trên MuMu thì chạm thẳng vào màn hình nên không còn trễ.",
+   "Câu cá: đóng bảng kết quả nhanh hơn mấy giây mỗi lần câu, được quà thì ghi đúng là quà, không báo nhầm là mất cá."
+  ]
+ },
+ {
   "so": 17,
   "ngay": "29/12/2026",
   "app": 16,

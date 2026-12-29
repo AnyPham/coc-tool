@@ -439,7 +439,7 @@ def test_viet_loa_keu_la_co_tran_moi_nen_lan_nao_cung_xem_chat(anh, chat, reader
 
 # ---- bản Trung ----
 CODE = r'''
-import os, sys
+import os, sys, time
 os.environ["COC_BAN"] = "trung"
 import cv2
 from coc import climb, rally
@@ -450,12 +450,17 @@ from doc_nho import quick_reader
 
 anh = {n: cv2.imread(f"tests/anh-that/trung-{n}.png") for n in ("nha-loa", "nha-thua", "nha-danh", "tran-auto", "xep-auto-tat",
        "xep-auto-bat", "tong-moi", "tong-da-xin", "tong-dang-danh", "tong-bi-che", "tong-bang", "tong-bang-da-xin", "tong-xong", "nha-trum", "nha-loa-to", "xep-trum", "chinh", "thua", "ban-do")}
+anh |= {n: cv2.imread(f"tests/anh-that/trung-{n}.jpg") for n in ("tong-mep", "tong-che-1", "tong-che-2", "tong-may", "chat")}   # chụp 30/12/2026
 reader = quick_reader()
 
 class May:
     """Game giả: mỗi màn là một ảnh thật, bấm đúng nút thì sang màn khác."""
-    def __init__(self, at, moves): self.at, self.moves, self.taps = at, moves, []
-    def screenshot(self): return anh[self.at]
+    def __init__(self, at, moves): self.at, self.moves, self.taps, self.clouds = at, moves, [], 6
+    def screenshot(self):
+        if self.at == "tong-may":   # mây che bản đồ một lúc rồi mới tan
+            self.clouds -= 1
+            self.at = self.at if self.clouds else "tong-moi"
+        return anh[self.at]
     def front(self): return climb.GAME
     def tap(self, x, y):
         self.taps.append((x, y))
@@ -496,13 +501,54 @@ c = tool(moves=dict(duong))
 assert c.rally.turn(c.device.screenshot())
 assert c.device.at == "nha-danh" and c.rally.joined == 1 and c.rally.failed == 0, (c.device.at, said)
 assert c.device.taps.count((515, 1505)) == 1
-c.rally.next, c.rally.chat = 0, lambda: False         # bản Trung chưa có hình khung chat
+c.rally.next = 0
 assert not c.rally.turn(anh["nha-danh"])             # không có loa: đứng yên, không vào bản đồ
 c.device.at = "nha-loa"
 c.device.moves[("nha-loa", 450, 1510)] = "tong-da-xin"
 assert c.rally.turn(c.device.screenshot())           # thẻ đã xin thì không bấm nữa
 assert not c.rally.turn(anh["nha-loa"])              # vừa vào xong mà loa còn thì chờ một lúc
 assert c.device.at == "nha-danh" and c.rally.joined == 1 and c.device.taps.count((515, 1505)) == 1
+assert rally.CHAT not in c.device.taps                # chat bản Trung không có kênh liên minh, vào đó chỉ mất giờ
+
+# 30/12: thẻ bị mép màn hình cắt mất, thẻ bị thẻ khác đè mất một bên ô giờ, mây che, khung chat có viền tối
+assert sorted(rally.clocks(anh["tong-mep"], reader)) == [(700, 946, 254), (859, 1014, 225)]
+assert rally.halves(anh["tong-che-1"], reader) == [(446, 742, "phút", 3)] and rally.halves(anh["tong-che-2"], reader) == [(565, 742, "giây", 37)]
+assert not any(rally.halves(anh[n], reader) for n in ("tong-mep", "tong-moi", "tong-da-xin", "tong-dang-danh", "tong-bi-che"))
+assert [n for n in anh if n.startswith("tong") and rally.clouded(anh[n])] == ["tong-may"]
+assert [n for n in anh if rally.chatting(anh[n])] == ["chat"]
+
+# mây còn che thì chờ tan rồi mới nhìn, và bấm vào ô giờ trước: ảnh đại diện có khi bị thẻ khác đè
+c = tool(moves=duong | {("nha-loa", 450, 1510): "tong-may", ("tong-moi", x, y + 48): "tong-bang"})
+assert c.rally.turn(c.device.screenshot())
+assert c.device.at == "nha-danh" and c.rally.joined == 1 and c.device.taps[:3] == [(450, 1510), (676, 785), (515, 1505)], c.device.taps
+
+# thẻ bị đè một bên: bấm đúng chỗ còn thấy là vào xin được. Bấm không ra bảng thì thôi, quay ra chứ không dò mãi
+for che, spot in (("tong-che-1", (446, 742)), ("tong-che-2", (565, 742))):
+    for opens in (True, False):
+        c = tool(moves=duong | {("nha-loa", 450, 1510): che, (che, *spot): "tong-bang" if opens else che, (che, 450, 1542): "nha-danh"})
+        c.rally.known = [time.time() + 255]          # thẻ 04:15 thấy rõ bên cạnh thì đã xin rồi
+        until = c.rally.until
+        c.rally.until = lambda where, seconds, *spots, sure=None: until(where, min(seconds, 0.2), *spots, sure=sure)   # bảng không mở thì khỏi chờ đủ 5 giây
+        assert c.rally.turn(c.device.screenshot())
+        assert c.device.at == "nha-danh" and c.rally.joined == opens and c.device.taps.count(spot) == 1, (che, opens, c.device.taps, said[-3:])
+
+# ô đất hết đánh được thì game hiện bảng ngắn hơn, nút nằm cao hơn (30/12: chữ và chỗ nút lấy từ sổ tự học của tool, hình thì vẽ lại)
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+def bang(title, button="确定", y=1034):
+    nen = anh["tong-xong"].copy()
+    nen[60:1400] = (30, 25, 20)
+    im = Image.fromarray(cv2.cvtColor(nen, cv2.COLOR_BGR2RGB)); d = ImageDraw.Draw(im)
+    d.rectangle((60, 520, 840, y + 90), fill=(110, 60, 190)); d.rectangle((268, y - 52, 632, y + 52), fill=(110, 205, 45))   # nút thật cao 104 điểm
+    for at, text, size in ((590, title, 64), (760, "目标地块无法攻击", 40), (y, button, 44)):
+        d.text((450, at), text, "white", ImageFont.truetype("C:/Windows/Fonts/msyhbd.ttc", size), anchor="mm")
+    return cv2.cvtColor(np.array(im), cv2.COLOR_RGB2BGR)
+c = tool()
+for at in (1034, 1150):
+    assert c.ended(bang("总攻未完成", y=at))[0] == (450, at) and c.where(bang("总攻未完成", y=at)) == "tổng xong"
+assert c.ended(bang("商店")) is None and c.ended(bang("总攻未完成", "购买")) is None   # bảng khác, nút khác thì không đụng
+c.step(bang("总攻未完成"))
+assert c.device.taps == [(450, 1034)] and "总攻未完成" in said[-1], (c.device.taps, said[-1])
 
 # trận ngầm: sang ải mới là ải trước thắng, vẫn đội đó; thua thì bấm Chiến Đấu để vào xếp đội
 c = tool("nha-danh")

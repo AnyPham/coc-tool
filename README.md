@@ -4,11 +4,11 @@ Tool tự chơi game **Chiến Thú Hỗn Chiến (Clash of Critters)**. Bạn b
 
 ### 💻 [Tải cho máy tính Windows](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip)
 
-**Đang là bản 17, ngày 29/12/2026.** Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
+**Đang là bản 18, ngày 30/12/2026.** Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
 
 ### 📱 [Tải cho điện thoại Android](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk)
 
-**Đang là bản 17, ngày 29/12/2026.** Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
+**Đang là bản 18, ngày 30/12/2026.** Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
 
 Hai link trên luôn tải bản mới nhất. Mở tool lên là thấy số bản đang dùng, thấy nhỏ hơn số ở đây thì bạn đang dùng bản cũ.
 
@@ -127,7 +127,7 @@ Bản Trung chạy trên giả lập [MuMu](https://www.mumuplayer.com/).
 3. Bấm lại nút **⋯**, chọn **Restart Device**, rồi mở lại game.
 4. Bấm đúp **`chay-trung.bat`** thay cho `chay.bat`.
 
-Bản này hiện chạy được **Chạy ải** và **Tổng tiến công**.
+Bản này có **Chạy ải**, **Tổng tiến công** và **Câu cá**, làm y như bản Việt. Riêng **Tìm cổ vật** còn khóa, chờ sự kiện đó mở trong game Trung thì mới khớp chữ được.
 
 **Chơi cả hai bản cùng lúc:** mở LDPlayer và MuMu (mở cái nào trước cũng được), rồi mở cả `chay.bat` lẫn `chay-trung.bat`. Mỗi cửa sổ tự chọn giả lập có game của nó, bạn chỉ cần bấm **Bắt đầu** ở từng cửa sổ. Máy nên có RAM 16 GB, vì mỗi giả lập ăn 4 đến 5 GB.
 

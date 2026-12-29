@@ -108,6 +108,39 @@ def test_bam_canh_ca_khong_cho_lenh_chay_xong(tmp_path):
     assert (tmp_path / "sent.txt").read_text("ascii").split() == "-s emulator-5554 shell input tap 452 1315".split()
 
 
+def test_mumu_thi_cham_thang_khong_qua_adb(monkeypatch, tmp_path):
+    """30/12: bấm qua ADB lúc nhanh lúc chậm nên kéo cá hay trượt. MuMu cho chạm thẳng vào màn hình.
+    Bản MuMu cũ không có, nó không nhận, hay màn hình của nó để ngang thì vẫn bấm qua ADB."""
+    sent = []
+
+    class Dll:
+        def __init__(self, answer):
+            self.answer = answer
+
+        def nemu_input_event_touch_down(self, link, screen, x, y):
+            sent.append(("xuống", link, screen, x, y))
+            return self.answer
+
+        def nemu_input_event_touch_up(self, link, screen):
+            sent.append(("lên", link, screen))
+            return 0
+    monkeypatch.setattr(device.subprocess, "Popen", lambda args, **k: sent.append(args[-4:]) or "lệnh adb")
+    d = device.Device("127.0.0.1:16384", adb=str(tmp_path / "adb.exe"))
+    d.grabber = device.MumuGrabber.__new__(device.MumuGrabber)
+    d.grabber.index, touch, adb = 7, ("xuống", 5, 0, 452, 1315), ["input", "tap", "452", "1315"]
+    for dll, turn, seen in ((Dll(0), 0, [touch, ("lên", 5, 0)]), (Dll(1), 0, [touch, adb]), (object(), 0, [adb]), (Dll(0), 90, [adb]), (Dll(0), None, [adb])):
+        monkeypatch.setitem(device.MumuGrabber.links, 7, (dll, 5))
+        asked = []
+        d._turned = lambda: asked.append(1) or turn
+        for _ in range(3):
+            sent.clear()
+            tap = d.hit(452.4, 1315)
+            assert sent == seen and (tap == "lệnh adb" or tap.poll() == tap.wait(9) == 0)
+        assert len(asked) == 1   # hỏi hướng màn hình mất 0,2 giây, đừng hỏi lúc đang canh
+    d.grabber = None   # chưa chụp thẳng được
+    assert d.hit(452.4, 1315) == "lệnh adb"
+
+
 def android(monkeypatch, frame, answer, real):
     """Máy LDPlayer đời lạ: cửa sổ đưa ra ảnh frame, hỏi hướng xoay thì trả lời answer (None là không có câu trả lời)."""
     g = grabber(None, frame)

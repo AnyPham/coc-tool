@@ -62,12 +62,12 @@ assert len(arrange.read_board(xep, set(arrange.FAMILY))) == 15
 assert find(reader.read(cv2.imread("tests/anh-that/trung-hoi-thieu.png")[850:1000]), "Xác Nhận")
 
 # tool chưa đối chiếu với game thật thì không được bấm
-assert ban.CHECKED == ["Chạy ải", "Tổng tiến công"]
+assert ban.CHECKED == ["Chạy ải", "Tổng tiến công", "Câu cá"]
 for tool in TOOLS:
     if tool.name in ban.CHECKED:
         continue
     v = {k: n for k, _, n, *_ in tool.numbers} | {k: False for k, *_ in tool.switches}
-    with pytest.raises(ValueError, match="chưa được đối chiếu"):
+    with pytest.raises(ValueError, match="bản Trung còn khóa"):
         tool.make(None, None, print, v)
 watch = {k: n for k, _, n, *_ in TOOLS[0].numbers} | {"watch": True, "protect": True}
 assert not TOOLS[0].make(None, None, print, watch).live

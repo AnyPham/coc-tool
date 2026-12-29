@@ -9,14 +9,14 @@ Trong lúc đang đánh ải thì cho trận chạy ngầm, ô nhỏ góc trái 
 import re
 import time
 from difflib import SequenceMatcher
-from itertools import cycle
+from itertools import cycle, islice
 
 import cv2
 import numpy as np
 
 from . import formation
-from .ban import keys
-from .climb import BACK, CLOSE, SIZE, Climber, green
+from .ban import TRUNG, keys
+from .climb import BACK, CLOSE, NAMES, SIZE, Climber, bars, green
 from .device import spread
 from .engine import is_money
 from .fish import dark
@@ -27,7 +27,6 @@ GOLD, ZOOM = (450, 1510), (60, 1230)   # nút Săn Vàng, kính lúp
 CHAT, NO = (836, 1230), (240, 1008)                      # nút chat ở bản đồ Săn Vàng; nút Hủy ở bảng "Kiểm tra ô này?"
 JOIN, EMPTY = (515, 1505), (620, 42)                     # nút Tham Gia; chỗ trống trên cùng, chạm để đóng bảng tin
 APPLIED = ["dangch", "dathamgia", *keys("da_xin")]       # chữ trên thẻ mình đã xin vào: "Đang chờ" hay đọc ra "Đang chd"
-NAMES = ["tongtan", "tongtien", "tancong", *keys("tong_cong")]   # game gọi là "Tổng Tấn Công"
 CARD, ROW = ((335, 400), (640, 730)), ((595, 630), (775, 808))   # hai bên nút Tham Gia ở thẻ trong chat, ở một dòng của bảng danh sách
 HEAD = slice(480, 700)   # chỗ ghi giờ ở đầu mỗi dòng của bảng danh sách, tên đội dài ngắn thì giờ xê dịch
 SHIELD = picture(formation.HERE / "khien.png", cv2.IMREAD_GRAYSCALE)   # hình kênh liên minh trong chat; màu đổi theo phe nên so ảnh xám
@@ -42,6 +41,8 @@ EDGE = 1 - cv2.rectangle(np.zeros_like(PILL), (15, 4), (81, 21), 1, -1)
 STACK, LINES = np.zeros((60, 18), np.float32), np.zeros((60, 18), np.float32)   # chồng thẻ: bên trái thẻ trên cùng còn vạch đen của thẻ nằm dưới
 STACK[:, [0, 1, 2, 3, 9, 10, 11]] = 1
 LINES[:, [0, 1, 2, 3, 5, 6, 9, 10, 11, 14, 15, 16, 17]] = 1   # chỉ so mấy cột này, chỗ khác xê dịch một hai điểm ảnh
+CLOUDS = np.int16([(232, 250, 250), (238, 242, 222)])   # hai màu của đám mây che màn hình lúc chuyển cảnh
+SIDE = 24       # thẻ ở sát mép bị màn hình cắt mất một ít: coi như còn thêm chừng này điểm ngoài mép
 LATE = 35       # thẻ còn ít giây hơn thế thì thôi: 28/12 còn 29 giây bấm mãi không ra bảng, mà người mở cũng không kịp duyệt
 
 
@@ -56,26 +57,44 @@ def cards(words):
     out = []
     for w in words:
         m = re.fullmatch(r"(\d\d)[:：](\d\d)", w.text.strip())
-        near = [v for v in words if m and abs(v.x - w.x) < 60 and -150 < v.y - w.y < 0]
+        near = [v for v in words if m and abs(v.x - w.x) < 60 and -75 < v.y - w.y < 0]   # xa hơn là chữ của thẻ khác nằm đè phía trên
         if m and not any(k in plain(v.text) for v in near for k in APPLIED):
             out.append((w.x, w.y - 48, int(m[1]) * 60 + int(m[2])))
     return out
 
 
-def clocks(img, reader):
-    """Như cards() mà nhanh gấp mười: tìm mấy ô giờ màu đen rồi chỉ đọc ở đó, khỏi đọc chữ cả bản đồ. Thẻ bị che hay ló một nửa thì không thấy."""
-    dark = (img.max(axis=2) < 45).astype(np.float32)
-    miss = cv2.matchTemplate(dark, PILL.astype(np.float32), cv2.TM_SQDIFF, mask=EDGE.astype(np.float32))
-    out = []
-    while len(out) < 8:
+def pills(img, worst):
+    """Các ô giờ màu đen trên bản đồ, từ rõ nhất tới lệch khuôn worst phần: (lệch bao nhiêu, x, y giữa ô)."""
+    dark = cv2.copyMakeBorder((img.max(axis=2) < 45).astype(np.float32), 0, 0, SIDE, SIDE, cv2.BORDER_CONSTANT, value=0)
+    miss = cv2.matchTemplate(dark, PILL.astype(np.float32), cv2.TM_SQDIFF, mask=EDGE.astype(np.float32)) / EDGE.sum()
+    while True:
         low, _, (x, y), _ = cv2.minMaxLoc(miss)
-        if low > EDGE.sum() * 0.15:
-            break
-        miss[max(0, y - 20):y + 20, max(0, x - 50):x + 50] = EDGE.size
-        x, y = x + 48, y + 12
+        if low > worst:
+            return
+        miss[max(0, y - 20):y + 20, max(0, x - 50):x + 50] = 9
+        yield low, x + 48 - SIDE, y + 12
+
+
+def clocks(img, reader):
+    """Như cards() mà nhanh gấp mười: tìm mấy ô giờ màu đen rồi chỉ đọc ở đó, khỏi đọc chữ cả bản đồ. Thẻ bị thẻ khác đè thì xem halves()."""
+    out = []
+    for _, x, y in islice(pills(img, 0.15), 12):
         m = re.search(r"(\d\d)[:：](\d\d)", reader.line(img[max(0, y - 14):y + 15, max(0, x - 44):x + 45])[0])
         if m and not any(k in plain(reader.line(img[max(0, y - 58):max(1, y - 27), max(0, x - 55):x + 55])[0]) for k in APPLIED):
             out.append((x, y - 48, int(m[1]) * 60 + int(m[2])))
+    return out
+
+
+def halves(img, reader):
+    """Thẻ bị thẻ khác đè mất một bên ô giờ, chỉ còn đọc được số phút hay số giây: [(x, y chỗ còn thấy, "phút" hay "giây", số)]."""
+    out = []
+    for low, x, y in islice(pills(img, 0.26), 20):
+        box = img[y - 9:y + 10, max(0, x - 40):x + 41].max(axis=2) < 45
+        sides = box[:, :26].mean(), box[:, -26:].mean()
+        m = low > 0.15 and max(sides) > 0.55 > min(sides) and re.fullmatch(r"(\d\d)[:：]?|[:：]?(\d\d)", reader.line(img[max(0, y - 14):y + 15, max(0, x - 44):x + 45])[0].strip())
+        if m:
+            left = sides[0] > sides[1]
+            out.append((x - 25 if left else x + 25, y, "phút" if left else "giây", int(m[1] or m[2])))
     return out
 
 
@@ -104,18 +123,16 @@ def hidden(words, img, top=0, low=0):
     return out
 
 
-def bars(img, sides, most=100):
-    """Các nút xanh lá cao dưới most điểm, có hai bên ở sides: [y giữa nút]. Chỉ nhìn hai bên vì giữa nút là chữ."""
-    solid = np.ones(len(img), bool)
-    for x1, x2 in sides:
-        solid &= cv2.inRange(cv2.cvtColor(img[:, x1:x2], cv2.COLOR_BGR2HSV), (35, 150, 150), (75, 255, 255)).mean(axis=1) > 200
-    edge = np.flatnonzero(np.diff(np.r_[False, solid, False]))
-    return [int(a + b) // 2 for a, b in zip(edge[::2], edge[1::2]) if 35 < b - a < most]
+def clouded(img):
+    """Mây chuyển cảnh còn che bản đồ: hàng nút dưới đáy lộ ra trước, gần một giây sau mây mới tan và thẻ mới hiện."""
+    part = img[100:1450:8, ::8].astype(np.int16)
+    return sum((np.abs(part - c).max(axis=2) < 8).mean() for c in CLOUDS) > 0.05
 
 
 def chatting(img):
     """Màn chat: cột kênh xanh đen bên trái, nền tin nhắn trắng, dưới cùng là ô gõ chữ tím nhạt và nút gửi xanh lá."""
-    box, column, page = np.median(img[1366:1388, 200:560], axis=(0, 1)), np.median(img[500:1300, 2:10].max(axis=2)), np.median(img[300:1300, 876:894].min(axis=2))
+    edge = slice(846, 864) if TRUNG else slice(876, 894)   # khung chat bản Trung có viền tối, không ra tới mép màn hình
+    box, column, page = np.median(img[1366:1388, 200:560], axis=(0, 1)), np.median(img[500:1300, 2:10].max(axis=2)), np.median(img[300:1300, edge].min(axis=2))
     return bool(abs(box - (229, 205, 207)).max() < 16 and column < 75 and page > 220 and green(img, 1350, 1466, 760, 880) > 0.3)
 
 
@@ -297,7 +314,8 @@ class Rally:
         if img is None:
             self.tool.log(f"   Không vào được bản đồ, đang thấy: {self.words()}.")
             return False
-        done, empty, small, peeked, asked, opened = 0, 0, False, False, False, False
+        img = self.clear(img)
+        done, empty, small, peeked, asked, opened = 0, 0, False, False, TRUNG, False   # bản Trung không có kênh liên minh trong chat để mà tìm
         for turn in range(10):
             stack = None
             for glance in range(1 if turn else 3):   # bản đồ mới mở, thẻ hiện sau một nhịp: nhìn nhanh mấy lần, có trận chỉ 4 chỗ
@@ -309,11 +327,17 @@ class Rally:
                 if any(not covered(*c[:2], *edge) for c in new):
                     break
                 stack = None if opened else pile(page, *edge) or stack
-            if done and not new:
+            half = [] if new or peeked > 2 else self.half(page, now, *edge)
+            if done and not new and not half:
                 return True
             if stack and not new:   # trận mới nằm dưới thẻ đã xin hay đang đánh: bấm vào chồng thẻ là ra bảng danh sách
                 opened, before = True, self.joined
                 self.join(None, (*stack, *pin))
+                done += self.joined > before
+                continue
+            if half:   # thẻ khác đè mất một bên ô giờ: bấm đúng chỗ còn thấy
+                before = self.joined
+                peeked = peeked + 1 if self.join(None, (*half[0], *pin)) else 9   # bấm không ra bảng thì thôi, đừng dò nữa
                 done += self.joined > before
                 continue
             if not (new or asked):   # loa chỉ kêu khi có trận mới: bản đồ không thấy thì nó ở trong chat liên minh
@@ -332,13 +356,13 @@ class Rally:
             peek = [] if new or peeked else hidden(words, page, *edge)
             if free:
                 x, y, left = free[0]
-                if self.join(now + left, (x, y, *pin), (x, y + 48, *pin)) or asked:   # ảnh đại diện có khi bị thẻ khác đè, còn chỗ ghi giờ thì đang nhìn thấy
+                if self.join(now + left, (x, y + 48, *pin), (x, y, *pin)) or asked:   # chỗ ghi giờ thì đang nhìn thấy, còn ảnh đại diện có khi bị thẻ khác đè
                     done += 1
                     continue
             elif not new and not peek:
-                if not done and empty == 3:
+                if not done and empty == 2:
                     self.tool.log("   Không có trận nào mới để xin, quay ra.")
-                if done or empty == 3:
+                if done or empty == 2:
                     return True
                 empty += 1   # bản đồ mới mở, thẻ chưa hiện kịp
             if new and not asked:
@@ -348,7 +372,7 @@ class Rally:
                 continue   # nãy giờ bản đồ đã khác: nhìn lại
             if peek:
                 self.join(None, (*peek[0], *pin))
-                peeked, done = True, done + 1
+                peeked, done = 9, done + 1
                 continue
             if new and small:   # kéo bản đồ cho thẻ ra giữa rồi nhìn lại
                 x, y, _ = new[0]
@@ -359,6 +383,21 @@ class Rally:
                 small = True
             self.tool.wait(1.5)
         return True
+
+    def clear(self, img):
+        """Chờ mây chuyển cảnh tan hết rồi mới nhìn thẻ. Mùa nào bản đồ trùng màu mây thì cũng chỉ chờ 3 giây."""
+        end = time.time() + 3
+        while clouded(img) and time.time() < end:
+            self.tool.wait(0.1)
+            img = self.tool.device.screenshot()
+        return img
+
+    def half(self, page, now, *edge):
+        """Chỗ bấm của các thẻ bị che một bên ô giờ mà mình chưa xem: số còn thấy không khớp giờ của thẻ nào đã biết."""
+        def same(kind, n):
+            left = [t - now for t in self.known]
+            return any(n in (int(s - 2) // 60, int(s + 2) // 60) if kind == "phút" else min((s - n) % 60, (n - s) % 60) < 4 for s in left)
+        return [(x, y) for x, y, kind, n in halves(page, self.tool.reader) if not covered(x, y, *edge) and not same(kind, n)]
 
     def fresh(self, found, now):
         """Bỏ các thẻ đã xử lý rồi."""
@@ -485,7 +524,7 @@ class Rally:
             if img is None and self.at == "bản đồ vàng":   # game chỉ đưa tới ô đất đó: bấm thẻ trên bản đồ
                 page, *edge, pin = spread(self.tool.device, self.look()[0])
                 for x, y, left in [c for c in clocks(page, self.tool.reader) or cards(self.tool.reader.read(page)) if not covered(*c[:2], *edge)][:1]:
-                    self.join(time.time() + left, (x, y, *pin), (x, y + 48, *pin))
+                    self.join(time.time() + left, (x, y + 48, *pin), (x, y, *pin))
             elif self.at == "danh sách":
                 if not self.sign() and self.joined > had:   # bảng đóng giữa chừng: mở lại, còn mấy trận nữa
                     self.leave("bản đồ vàng")

@@ -31,12 +31,13 @@ BAIT = "bịch mồi"
 CAST, TIMES, GIFT = (452, 1315), (611, 1239), (804, 1375)   # nút tròn, hệ số nhân, ô Phần thưởng
 RODS, BUBBLE = (slice(1413, 1465), slice(340, 530)), (slice(1212, 1264), slice(574, 650))   # chỗ ghi số cần, hệ số nhân
 BAR = slice(1040, 1091)                   # mấy hàng có thanh kéo cá
-CALM, ASIDE = (450, 1000), (25, 1000)     # chạm để đóng màn kết quả; bảng lạ thì chạm sát mép, tránh trúng nút mua
+CALM, ASIDE = (230, 1430), (25, 1000)     # chạm để đóng màn kết quả: phải ở dưới hẳn khung con cá, chạm trong khung thì game không đóng; bảng lạ thì chạm sát mép, tránh trúng nút mua
 PINBALL, BACK = (807, 1500), (70, 1507)   # nút sang màn Pinball, mũi tên ở màn xếp đội hình
 LEFT, RIGHT = 258, 673      # con trượt chạy qua chạy lại giữa hai chỗ này
-SPEED = 296                 # điểm ảnh mỗi giây
-LAG = 0.09                  # từ lúc bấm tới lúc thấy kết quả, tool tự đo lại từ lần thả cần đầu tiên
-AIM = 0.2                   # nhắm sớm hơn chính giữa bao nhiêu phần của vùng vàng
+LOOP = 2 * (RIGHT - LEFT)   # một vòng chạy đi rồi chạy về
+SPEED, SPEEDS = 296, np.arange(120, 481, 12.0)   # điểm ảnh mỗi giây lúc máy rảnh; các vận tốc để thử
+LAG = 0.12                  # từ lúc bấm tới lúc thấy kết quả ít nhất chừng này giây, vì game còn phải vẽ lại hình; tool tự đo thêm từ lần thả cần đầu tiên
+AIM = 0.15                  # nhắm sớm hơn chính giữa bao nhiêu phần của vùng vàng: lệnh bấm trễ thì trôi quá, game rớt khung hình thì lại chưa tới
 STUCK, LOST = 60, 240       # quá chừng này giây một khúc không đổi, hoặc không thấy màn câu cá, là kẹt
 AGAIN = 4                   # mở lại game liền mấy lần mà chưa câu thêm được con nào thì thôi
 RECORDS = {"máy chủ": ("maychu", "server"), "cá nhân": ("canhan", "personal"), "đội": ("doi", "team")}
@@ -109,17 +110,26 @@ def bagged(area, size=1.0):
     return cv2.minMaxLoc(cv2.matchTemplate(area, cv2.resize(BAG, None, fx=size, fy=size), cv2.TM_CCOEFF_NORMED))[1] > 0.62
 
 
-def speed(path):
-    """Vận tốc con trượt. 0 nếu chưa rõ, vừa dội lại ở đầu thanh, hoặc đang đứng yên."""
-    near = [p for p in path if path[-1][0] - p[0] < 0.13]
-    near = near if len(near) > 3 else path[-3:]
-    if len(near) < 3:
-        return 0
-    (t0, x0), (tm, xm), (t1, x1) = near[0], near[len(near) // 2], near[-1]
-    v = (x1 - x0) / max(t1 - t0, 0.001)
-    if not 0.04 < t1 - t0 < 0.9 or abs(v) < 100 or abs(x0 + v * (tm - t0) - xm) > abs(x1 - x0) / 4:
-        return 0
-    return SPEED * np.sign(v) if abs(abs(v) - SPEED) < 60 else v
+def glide(path, usual=SPEED):
+    """(vận tốc, đang ở đâu trên vòng chạy đi rồi chạy về) của con trượt, None nếu chưa rõ hoặc nó đang đứng yên.
+
+    Game nhích con trượt theo từng khung hình: máy bận thì nó lúc đứng lúc vọt và chậm đi, tin mấy ảnh cuối là đoán sai. Nên thử từng vận tốc,
+    xem đường chạy đều nào khớp nhất với khúc vừa rồi. usual: vận tốc của lần trước, khớp ngang nhau thì chọn cái gần nó.
+    """
+    near = [p for p in path if path[-1][0] - p[0] < 0.6]
+    near = near[::-1 - len(near) // 12][::-1] if len(near) > 3 else path[-4:]   # chừng chục ảnh là đủ
+    if len(near) < 4 or not 0.09 < near[-1][0] - near[0][0] < 0.9 or np.ptp([x for t, x in near if near[-1][0] - t < 0.15]) < 3:
+        return None
+    t, x = np.array(near).T
+    run, x, n = SPEEDS[:, None] * (t[-1] - t), x - LEFT, len(x)
+    spots = np.hstack([x + run, LOOP - x + run]) % LOOP   # ảnh đó chụp lúc đang chạy đi, hay đang chạy về, thì bây giờ nó ở đâu
+    off = (spots[:, None] - spots[:, :, None] + LOOP / 2) % LOOP - LOOP / 2   # với từng vận tốc, từng chỗ đoán: các ảnh lệch bao nhiêu
+    off = np.where(abs(off[..., :n]) < abs(off[..., n:]), off[..., :n], off[..., n:])
+    miss = np.minimum(abs(off), 50).mean(2)
+    v, i = np.unravel_index((miss + 0.06 * abs(SPEEDS - usual)[:, None]).argmin(), miss.shape)
+    if miss[v, i] > 13:
+        return None
+    return SPEEDS[v], spots[v, i] + off[v, i][abs(off[v, i]) < 25].mean()
 
 
 # ---- đọc ----
@@ -128,10 +138,14 @@ def record(text):
     return next((kind for kind, keys in RECORDS.items() if any(k in p for k in keys)), None)
 
 
+def rare(hue):
+    return "đỏ" if hue < 12 or hue > 168 else "vàng" if hue < 40 else "xanh" if hue < 125 else "tím"
+
+
 def fish_name(text):
     names = {plain(n): n for n in FISH}
     close = difflib.get_close_matches(plain(text), names, 1, 0.75)
-    return names[close[0]] if close else text.strip(" -.'")
+    return names[close[0]] if close else text.strip(" -.'|—一丨")   # vạch trang trí cạnh tên hay bị đọc thành chữ 一
 
 
 class Fisher:
@@ -143,11 +157,12 @@ class Fisher:
         self.state, self.since = None, 0        # đang ở khúc nào, từ lúc nào
         self.seen, self.acted, self.peek, self.x_since = 0, 0, 0, None   # lúc cuối thấy màn câu cá, lúc cuối bấm, xem game còn mở, nút X hiện
         self.now, self.rods, self.shown = None, None, None   # hệ số nhân trong game; số cần theo phép trừ; số cần đọc lần trước
-        self.open, self.paged = False, False    # đang câu dở; đã thấy bảng kết quả của lần câu này
+        self.open, self.paged, self.pulled = False, False, None    # đang câu dở; đã thấy bảng kết quả của lần câu này; lúc bắt đầu kéo đã trúng, trượt mấy cú
         self.void, self.shut, self.dull = 0, 0, 0   # số lần thả cần không được, đóng bảng chưa được, nút cứ xám
         self.gift_at, self.gifts, self.rescued = 0, 0, 0   # từ lần câu nào thì ngó lại quà; số mốc vừa nhận; đã mở lại game mấy lần
         self.escape = Escape(self, self.rescue, lambda: time.perf_counter())   # tự gỡ màn lạ và ghi nhớ, xem learn.py
         self.calls, self.lags, self.hits, self.misses = [], [], 0, 0   # lệnh bấm chạy mất bao lâu, bấm xong bao lâu thì thấy trúng
+        self.pace = SPEED   # con trượt dạo này chạy nhanh chừng nào
         self.done, self.lost, self.lost_row = 0, 0, 0
         self.catch, self.records, self.best = Counter(), Counter(), (0, "")
         self.bags, self.baited, self.img = 0, 0, None   # đang có mấy bịch mồi, đã câu được mấy bịch; ảnh vừa nhìn
@@ -307,10 +322,15 @@ class Fisher:
         self.open, self.done = False, self.done + 1
         if self.paged:
             self.lost_row = self.rescued = 0
+        if self.paged or not self.pulled:   # chưa phải kéo thì không mất cá được: máy khựng nên không kịp thấy bảng
             self.catch["chưa kịp đọc"] += 1
-            return self.log(f"Lần {self.done}: được cá, bảng tự đóng trước khi đọc kịp.")
-        self.lost, self.lost_row = self.lost + 1, self.lost_row + 1
-        self.log(f"Lần {self.done}: mất cá.")
+            self.log(f"Lần {self.done}: được cá, bảng tự đóng trước khi đọc kịp.")
+        else:
+            self.lost += 1
+            self.log(f"Lần {self.done}: mất cá (bấm trúng {self.hits - self.pulled[0]}, trượt {self.misses - self.pulled[1]}).")
+        if self.paged:
+            return
+        self.lost_row += 1
         if self.lost_row >= 8:
             raise Stop("8 lần liền không câu được con nào, xem lại giúp mình.")
         if self.lost_row == 4:   # có khi máy vừa chậm hẳn đi: đo lại độ trễ từ đầu
@@ -320,7 +340,7 @@ class Fisher:
         """Đã thả cần được: trừ số cần."""
         if self.open:
             return
-        self.open, self.paged, self.void = True, False, 0
+        self.open, self.paged, self.pulled, self.void = True, False, None, 0
         self.rods, self.shown = (max(0, n - self.now) if n is not None and self.now else None for n in (self.rods, self.shown))
 
     def unveil(self, img):
@@ -414,7 +434,7 @@ class Fisher:
         if bar(img):
             self.reel(img)
         elif biting(img):
-            self.device.tap(*CAST)
+            self.device.hit(*CAST).wait(9)
             self.wait(0.35)   # chờ bảng "Kéo cần đi!" tắt hẳn, bấm thừa vào lúc thanh vừa hiện là bị trừ giây
         else:
             self.wait(0.05)
@@ -427,6 +447,7 @@ class Fisher:
 
     def reel(self, img):
         """Canh con trượt tới giữa vùng vàng thì bấm, tới khi thanh biến mất."""
+        self.pulled = self.pulled or (self.hits, self.misses)
         path, zone, clear, old = [], None, False, None   # old: vùng vàng của cú bấm trước mà bấm xong không thấy gì đổi
         last = start = now = time.perf_counter()
         while now - last < 0.8 and now - start < STUCK:
@@ -463,7 +484,7 @@ class Fisher:
     def lag(self):
         """Độ trễ của cú bấm, theo các lần gần đây. Mới câu thì theo lệnh bấm chạy mất bao lâu lúc thả cần.
         Nghiêng về số nhỏ vì máy khựng chỉ làm trễ thêm chứ không sớm hơn."""
-        call = sorted(self.calls)[(len(self.calls) - 1) // 2] if self.calls else LAG
+        call = max([LAG, *sorted(self.calls)[(len(self.calls) - 1) // 2:][:1]])   # máy có lệnh bấm chạy rất nhanh thì game vẫn cần chừng LAG
         last = sorted(([call] * 2 + self.lags)[-9:])
         return last[len(last) * 2 // 5]
 
@@ -473,14 +494,14 @@ class Fisher:
 
         Coi một vòng qua lại như đường thẳng dài gấp đôi thanh. Nhắm hơi sớm, vì máy khựng thì con trượt chỉ có trôi quá.
         """
-        v = speed(path)
-        if not v:
+        now = glide(path, self.pace)
+        if not now:
             return None
-        loop, part = 2 * (RIGHT - LEFT), (hi - lo) * AIM
-        x = path[-1][1] - LEFT
-        x = (x if v > 0 else loop - x) + abs(v) * (self.lag() + age)
-        gaps = [(mid - part - x) % loop for mid in ((lo + hi) / 2 - LEFT, loop - (lo + hi) / 2 + LEFT)]
-        return 0 if max(gaps) > loop - 2 * part else min(gaps) / abs(v)
+        v, x = now
+        self.pace += (v - self.pace) / 20
+        part, x = (hi - lo) * AIM, x + v * (self.lag() + age)
+        gaps = [(mid - part - x) % LOOP for mid in ((lo + hi) / 2 - LEFT, LOOP - (lo + hi) / 2 + LEFT)]
+        return 0 if max(gaps) > LOOP - 2 * part else min(gaps) / v
 
     def press(self, img, lo, hi):
         """Bấm rồi đo xem bao lâu thì thanh lóa sáng hoặc vùng vàng nhảy chỗ: đâu đó giữa hai lần chụp trước và sau lúc đổi.
@@ -512,12 +533,14 @@ class Fisher:
         begin, wait = time.perf_counter(), 2.5 if self.open else 0
         while True:
             name, kg, kind, color = self.read(img)
-            lasted = time.perf_counter() - begin
-            if color and kg and kind is not None or lasted >= wait or color == "xanh" and not name and lasted > 1:   # quà thì không có cân nặng
+            lasted, gift = time.perf_counter() - begin, name in (None, BAIT) and not kg   # quà thì không có cân nặng
+            if color and kg and kind is not None or lasted >= wait or gift and lasted > 1:
                 break
             self.wait(0.25)   # chữ chưa hiện đủ
             img = self.device.screenshot()
             if not dark(img):
+                if gift and self.open:   # bảng quà chỉ hiện chừng một giây rồi tự đóng
+                    self.note(name, kg, kind, color)
                 return
         if self.open and color:
             self.note(name, kg, kind, color)
@@ -532,14 +555,16 @@ class Fisher:
         self.go((int(word.x), int(word.y)) if word else CLOSE)
 
     def read(self, img):
-        """(tên, cân nặng, kỷ lục, độ hiếm). Độ hiếm "" là không phải màn kết quả, kỷ lục None là chưa đọc ra. Bịch mồi thì thay cân nặng bằng mấy bịch."""
+        """(tên, cân nặng, kỷ lục, độ hiếm). Độ hiếm "" là không phải màn kết quả, kỷ lục None là chưa đọc ra. Quà thì tên là None, bịch mồi thì thay cân nặng bằng mấy bịch."""
         hue, sat, light = np.median(cv2.cvtColor(img[640:760, 20:90], cv2.COLOR_BGR2HSV).reshape(-1, 3), axis=0)
         if light < 150 or sat < 120:   # nền tối: cá xanh không phá kỷ lục, hoặc quà. Nền nhạt: bảng khác
             reward = self.label(img, (90, 200, 820, 290), "Phần Thưởng|Rewards")
             if reward and bagged(img[790:950, 360:540], 1.15):
                 return BAIT, self.number(cv2.resize(img[934:1018, 370:530], None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)), "", "xanh"
-            return "", self.weight(img[915:978, 232:652]), "", "xanh" if reward else ""
-        color = "đỏ" if hue < 12 or hue > 168 else "vàng" if hue < 40 else "xanh" if hue < 125 else "tím"
+            kg = self.weight(img[915:978, 232:652])
+            hue, sat, light = np.median(cv2.cvtColor(img[600:680, 275:300], cv2.COLOR_BGR2HSV).reshape(-1, 3), axis=0)   # quầng sáng quanh con cá không phá kỷ lục
+            return "" if kg or not reward else None, kg, "", (rare(hue) if min(sat, light) > 90 else "xanh") if reward else ""
+        color = rare(hue)
         head = self.line(img, 200, 253, 700, 307)
         kind = record(head) or record(self.line(img, 200, 222, 700, 278))   # chữ dài thì xuống hai dòng
         if not kind and find([Word(head, 0, 0)], "Phần Thưởng|Rewards"):

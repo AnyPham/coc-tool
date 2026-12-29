@@ -1,5 +1,6 @@
 """Hồ câu giả chạy đúng luật sự kiện Cuộc Thi Câu Cá, vẽ bằng khung hình thật của game. Thời gian cũng giả nên chạy nhanh."""
 import random
+from bisect import bisect
 from collections import Counter
 from functools import lru_cache
 from math import inf
@@ -19,7 +20,7 @@ MIX = {"xanh": 45, "quà": 12, "tím": 30, "vàng": 11, "đỏ": 2}
 PAGES = {"xanh": [("xanh", ""), ("nhan-ngay", ""), ("ky-luc-doi", "đội")], "quà": [("qua", "")], "tím": [("ky-luc-ca-nhan", "cá nhân")],
          "vàng": [("vang", ""), ("ky-luc-may-chu", "máy chủ")], "đỏ": [("do", "máy chủ")]}
 READ = {"xanh": ("", 0.12, "", "xanh"), "nhan-ngay": ("", 1.25, "", "xanh"), "ky-luc-doi": ("Cá Rô Phi", 8.62, "đội", "xanh"),
-        "qua": ("bịch mồi", 1, "", "xanh"), "qua-khac": ("", None, "", "xanh"), "ky-luc-ca-nhan": ("Cá Thù Lù", 0.25, "cá nhân", "tím"), "vang": ("Cá Mập Voi", 9111.32, "", "vàng"),
+        "qua": ("bịch mồi", 1, "", "xanh"), "qua-khac": (None, None, "", "xanh"), "ky-luc-ca-nhan": ("Cá Thù Lù", 0.25, "cá nhân", "tím"), "vang": ("Cá Mập Voi", 9111.32, "", "vàng"),
         "ky-luc-may-chu": ("Cá Ngừ Xanh", 672.75, "máy chủ", "vàng"), "do": ("Cá Ngừ Xanh", 672.75, "máy chủ", "đỏ")}
 
 
@@ -151,10 +152,12 @@ class View:
 class Lake:
     def __init__(self, clock, seed=1, rods=10, times=1, phase="rảnh", drawn=True, mix=MIX, lag=(0.045, 0.01), spike=0.0,
                  long=0.4, frame=0.018, age=0.009, speed=296, deaf=0.0, gift_every=0, empty="im", errors=(), tile=True, brief=2.0, stall=(),
-                 gift=False, remind=False, dull=False, early=0, label=False, bags=0):
+                 gift=False, remind=False, dull=False, early=0, label=False, bags=0, quick=False, jerk=0):
         self.c, self.rng, self.drawn, self.mix = clock, random.Random(seed), drawn, mix
         self.rods, self.times, self.steps = rods, times, STEPS
         self.lag, self.spike, self.long, self.frame, self.age, self.speed = lag, spike, long, frame, age, speed
+        self.quick = quick   # MuMu: lệnh bấm xong ngay mà game một lúc sau mới phản ứng
+        self.jerk, self.beats = jerk, [clock.t]   # máy bận: tỷ lệ khung hình game vẽ trễ. Con trượt nhích theo khung hình nên lúc đứng lúc vọt, và chậm đi
         self.deaf, self.gift_every, self.empty, self.errors, self.tile = deaf, gift_every, empty, set(errors), tile
         self.brief, self.stall = brief, stall   # bảng cá nhỏ hiện mấy giây rồi tự đóng; mạng đứng từ giây nào tới giây nào
         self.t, self.queue, self.shots, self.used = clock.t, [], 0, 0
@@ -188,7 +191,7 @@ class Lake:
         late = max(0.015, self.rng.gauss(*self.lag)) + (self.rng.uniform(0.1, self.long) if self.rng.random() < self.spike else 0)
         if self.rng.random() >= self.deaf:   # deaf: tỷ lệ cú bấm bị game nuốt mất
             self.queue.append((self.c.t + late, x, y))
-        end = self.c.t + late + 0.02   # lệnh chỉ xong sau khi game nhận được cú bấm
+        end = self.c.t + (self.quick or late + 0.02)   # lệnh chỉ xong sau khi game nhận được cú bấm
         self.c.t += 0.004
         return Sent(self.c, end)
 
@@ -254,7 +257,7 @@ class Lake:
             self.bags += self.page == "qua"
             if self.gift_every and len(self.casts) % self.gift_every == 0:
                 self.gift = True
-            self.go("kết quả", self.brief if self.page in ("xanh", "qua") else inf)
+            self.go("kết quả", self.brief if self.page in ("xanh", "qua", "qua-khac") else inf)
         elif p == "tắt bảng":
             self.go("nạp", 6)
         else:
@@ -263,7 +266,7 @@ class Lake:
     def hook(self):
         self.ticks = self.rng.randint(*ROUNDS[self.kind])
         if self.ticks:
-            self.round, self.start = 0, self.t - self.rng.uniform(0, 3)
+            self.round, self.start = 0, self.played(self.t) - self.rng.uniform(0, 3)
             self.zone()
             self.limit = self.t + 0.45 + 30
             self.go("mở thanh", 0.45)
@@ -275,8 +278,14 @@ class Lake:
         self.lo = self.rng.randrange(fish.LEFT, fish.RIGHT - w)
         self.hi = self.lo + w
 
+    def played(self, t):
+        """Game đã chạy được mấy giây tính tới lúc t: bằng giờ thật, trừ khi máy bận làm game rớt khung hình."""
+        while self.jerk and self.beats[-1] < t:
+            self.beats.append(self.beats[-1] + 1 / 60 * (self.rng.uniform(2, 7) if self.rng.random() < self.jerk else 1))
+        return 1000 + bisect(self.beats, t) / 60 if self.jerk else t
+
     def marker(self, t):
-        d, span = (t - self.start) * self.speed % (2 * (fish.RIGHT - fish.LEFT)), fish.RIGHT - fish.LEFT
+        d, span = (self.played(t) - self.start) * self.speed % (2 * (fish.RIGHT - fish.LEFT)), fish.RIGHT - fish.LEFT
         return fish.LEFT + d if d < span else fish.RIGHT + span - d
 
     def tapped(self, x, y):
@@ -326,7 +335,7 @@ class Lake:
                 self.tally["trượt"] += 1
                 self.limit -= 2
                 self.end = max(self.t, self.limit)
-        elif p == "kết quả" and self.t - self.at > 0.6:
+        elif p == "kết quả" and self.t - self.at > 1.2 and not 330 < y < 1240:   # game thật (30/12): chạm trong khung con cá, hay chạm sớm quá, thì bảng không đóng
             self.go("tan", 0.25)
         elif p == "bảng mồi":   # người chơi đang mở, tool mà bấm vào là phá họ
             self.tally["xả mồi" if 300 < x < 600 and 960 < y < 1060 else "đóng bảng mồi"] += 1

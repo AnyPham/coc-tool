@@ -41,7 +41,8 @@ GO_ON = ["nhan", "tieptuc", "tieptyc", "xacnhan", "chapnhan", "dongy", "hoanthan
 AGREE = ["xacnhan", "chapnhan", "dongy", *keys("chap_nhan")]   # nút gật đầu: bảng hỏi chuyện hệ trọng thì không bấm
 GRAVE = ["xoa", "dangxuat", "dieukhoan", "chinhsach", "taikhoan", "sudung", "tieuhao", "tieuton", "roikhoi", "giaitan", "rutlui", "bocuoc", "thoat",
          *keys("hoi_ky")]
-BAIT = ["moicau", "xamoi", "thamoi", "racmoi", "dungmoi", "bichmoi", "tuimoi", "goimoi", "felicia", "fishbait"]   # mồi câu là của để dành: thấy nhắc tới thì chỉ được thoát ra
+BAIT = ["moicau", "xamoi", "thamoi", "racmoi", "dungmoi", "bichmoi", "tuimoi", "goimoi", "felicia", "fishbait",
+        *keys("moi_cau")]   # mồi câu là của để dành: thấy nhắc tới thì chỉ được thoát ra
 LEAVE = {plain(t): t for t in ["Đóng", "Hủy", "Hủy bỏ", "Bỏ qua", "Để sau", "Lần sau", "Không", "Từ chối", "Quay lại", "Trở lại", "Đã hiểu",
                                "Tôi đã hiểu", "Chờ", "Thử lại", "Kết nối lại", "Khởi động lại", *keys("thoat")]}
 LOGIN = ["google", "facebook", "apple", "matkhau", "password", *keys("dang_nhap")]

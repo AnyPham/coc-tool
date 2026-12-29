@@ -25,5 +25,5 @@ def keys(name):
 
 def must_be_checked(tool):
     if TRUNG and tool not in CHECKED:
-        raise ValueError(f"chữ tiếng Trung của {tool} chưa được đối chiếu với game thật nên tool chưa được bấm. "
-                         "Riêng Tìm cổ vật chạy được ở chế độ 'Chỉ xem, không bấm'.")
+        raise ValueError(f"{tool} ở bản Trung còn khóa. Sự kiện này chưa mở trong game Trung nên tool chưa học được chữ của nó, bấm bừa là dễ mất đồ. "
+                         "Muốn xem thử thì bật 'Chỉ xem, không bấm'.")

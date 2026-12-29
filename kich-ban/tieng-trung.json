@@ -1,10 +1,12 @@
 {
   "ghi_chu": "da_kiem là các tool đã đối chiếu chữ với game thật nên được bấm. Chữ nào không có trong da_thay thì vẫn là đoán.",
-  "da_kiem": ["Chạy ải", "Tổng tiến công"],
+  "da_kiem": ["Chạy ải", "Tổng tiến công", "Câu cá"],
   "da_thay": {"战斗": "nút Chiến Đấu ở thanh dưới", "营地": "nút Trại ở thanh dưới, màn Pinball",
     "糖果机": "nút Pinball ở thanh dưới", "世界地图": "nút Bản Đồ ở màn chọn ải", "上阵": "số thú ở màn xếp đội", "Lvl": "cấp trên thẻ thú", "胜利": "màn thắng ải", "继续": "nút ở màn thắng ải", "失败": "màn thua ải", "确认": "nút ở bảng hỏi khi chưa đủ 15 con",
     "后台推关": "nút cho trận chạy ngầm", "夺金": "nút Săn Vàng ở thanh dưới", "势力": "nút Liên Minh ở bản đồ Săn Vàng", "战况": "nút Chiến Báo ở đó", "商店": "nút Cửa Hàng ở đó", "玩法": "nút Chế Độ ở thanh dưới", "参与": "nút ở bảng tổng tiến công",
-    "申请中": "nút đó khi đã xin vào", "确定": "nút ở bảng kết quả tổng tiến công", "首领来袭": "ô nhỏ khi tới ải trùm"},
+    "申请中": "nút đó khi đã xin vào", "确定": "nút ở bảng kết quả tổng tiến công", "首领来袭": "ô nhỏ khi tới ải trùm",
+    "总攻完成": "tên bảng kết quả tổng tiến công", "已申请": "trên thẻ tổng tiến công đã xin vào", "钓鱼大赛": "tên màn câu cá", "恭喜获得": "bảng được quà, bảng cá không phá kỷ lục",
+    "刷新个人纪录": "bảng cá phá kỷ lục cá nhân", "刷新团队纪录": "bảng cá phá kỷ lục đội", "开心收下": "nút ở bảng cá không phá kỷ lục", "打窝": "nút xả mồi, không bao giờ bấm"},
   "chu": {
     "Tổng Giá Trị": "总价值",
     "Rút Lui": "撤退",
@@ -33,8 +35,9 @@
     "Pinball": "糖果机|弹珠",
     "Xác Nhận": "确认|确定",
     "Đã triển khai": "已上阵|已部署",
-    "Thi Câu Cá": "钓鱼大赛|钓鱼比赛",
-    "Phần Thưởng": "奖励",
+    "Câu Cá": "钓鱼大赛|钓鱼",
+    "Phần Thưởng": "恭喜获得|奖励",
+    "Lập Đội": "组队|队伍",
     "Trại": "营地",
     "Triển Khai": "上阵|部署",
     "Quay lại": "后台推关",
@@ -60,7 +63,8 @@
     "dang_nhap": ["密码", "账号", "手机号", "验证码"],
     "máy chủ": ["全服", "服务器"],
     "cá nhân": ["个人"],
-    "đội": ["队伍", "小队"]
+    "đội": ["团队", "队伍", "小队"],
+    "moi_cau": ["打窝", "鱼饵", "幸运等级"]
   },
   "co_vat": {}
 }

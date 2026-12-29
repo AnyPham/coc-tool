@@ -8,6 +8,7 @@ import re
 import time
 
 import cv2
+import numpy as np
 
 from . import arrange, formation, guess
 from .ban import GAME, MARK, OTHER, TRUNG, keys
@@ -25,9 +26,10 @@ CLOCK = slice(22, 76), slice(789, 890)   # đồng hồ đếm ngược của tr
 CLOSE = (450, 1542)                   # nút X dưới đáy các bảng
 AUTO, HIDE = (834, 847), (450, 1519)   # nút A ở màn xếp đội (vàng là đang bật), nút Quay lại cho trận chạy ngầm
 DONE = (450, 1332)                    # nút Xác Nhận ở bảng kết quả tổng tiến công
+NAMES = ["tongtan", "tongtien", "tancong", *keys("tong_cong")]   # game gọi là "Tổng Tấn Công"
 RESTART = (450, 1096)                 # nút ở bảng Thông Báo Hệ Thống
 BACK = (70, 1505)                     # mũi tên quay ra ở màn xếp đội
-OUT = {"màn chính": PINBALL, "bản đồ": CLOSE, "bản đồ vàng": CLOSE, "xếp": BACK, "thắng": NEXT, "thua": RETRY, "đánh": HIDE, "tổng xong": DONE}   # đường về màn Pinball
+OUT = {"màn chính": PINBALL, "bản đồ": CLOSE, "bản đồ vàng": CLOSE, "xếp": BACK, "thắng": NEXT, "thua": RETRY, "đánh": HIDE}   # đường về màn Pinball
 # Chữ ở hàng nút dưới đáy: (hàng trên, hàng dưới, [(chữ, trái, phải)]). Đọc ra một nút là đủ biết màn nào.
 FOOT = {"bản đồ vàng": (1410, 1456, [("Liên Minh", 740, 870), ("Chiến Báo", 190, 322), ("Phần Thưởng", 570, 706), ("Cửa Hàng", 25, 151)]),
         "nhà": (1535, 1586, [("Săn Vàng", 385, 515), ("Chế Độ", 207, 335), ("Chiến Đấu", 28, 160)])}
@@ -51,6 +53,15 @@ def green(img, y1, y2, x1=540, x2=870):
     """Tỷ lệ màu xanh lá ở chỗ một cái nút, thường là nút bên phải."""
     hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
     return cv2.inRange(hsv, (35, 150, 150), (75, 255, 255)).mean() / 255
+
+
+def bars(img, sides, most=100):
+    """Các nút xanh lá cao dưới most điểm, có hai bên ở sides: [y giữa nút]. Chỉ nhìn hai bên vì giữa nút là chữ."""
+    solid = np.ones(len(img), bool)
+    for x1, x2 in sides:
+        solid &= cv2.inRange(cv2.cvtColor(img[:, x1:x2], cv2.COLOR_BGR2HSV), (35, 150, 150), (75, 255, 255)).mean(axis=1) > 200
+    edge = np.flatnonzero(np.diff(np.r_[False, solid, False]))
+    return [int(a + b) // 2 for a, b in zip(edge[::2], edge[1::2]) if 35 < b - a < most]
 
 
 def auto_on(img):
@@ -270,9 +281,24 @@ class Climber:
         for name in FOOT:
             if self.footed(img, name):
                 return name
+        return "tổng xong" if self.ended(img) else None
+
+    def ended(self, img):
+        """Bảng kết quả tổng tiến công: (chỗ nút Xác Nhận, tên bảng), None nếu không phải. Ô đất không đánh được nữa thì bảng ngắn hơn, nút nằm cao hơn."""
         if green(img, 1290, 1375, 280, 620) > 0.6 and self.label(img[1300:1365, 290:610], "Xác Nhận"):
-            return "tổng xong"
+            return DONE, self.reader.line(img[165:250, 200:800])[0]
+        for y in bars(img[560:1290], ((295, 330), (570, 605)), 130):
+            y += 560
+            if self.label(img[y - 33:y + 33, 290:610], "Xác Nhận"):
+                words = self.reader.read(img[max(0, y - 700):y - 45, 120:780])
+                if name := next((w.text for w in words if any(k in plain(w.text) for k in NAMES)), None):
+                    return (450, y), name
         return None
+
+    def agree(self, img):
+        at, name = self.ended(img) or (DONE, "tổng tiến công")
+        self.log(f"   Bấm Xác Nhận ở bảng '{name}'.")
+        self.go(at)
 
     def footed(self, img, screen):
         """Hàng nút dưới đáy có phải của màn đó không. Thường chỉ cần đọc một nút; hơn một giây chưa ra màn nào thì đọc cả các nút khác,
@@ -352,8 +378,7 @@ class Climber:
             else:
                 self.unknown(img)
         elif screen == "tổng xong":
-            self.log(f"   Bấm Xác Nhận ở bảng '{self.reader.line(img[165:250, 200:800])[0]}'.")
-            self.go(DONE)
+            self.agree(img)
         elif screen == "bản đồ vàng":
             self.go(CLOSE)
         elif screen == "nhà" and self.rally:
@@ -370,6 +395,8 @@ class Climber:
         screen = self.known(img)
         if not screen:
             return self.unknown(img)
+        if screen == "tổng xong":
+            return self.agree(img)
         if screen != "nhà":
             return self.go(OUT[screen])
         if not self.rally.turn(img):

@@ -1,5 +1,7 @@
 """Tool câu cá: nhìn đúng khung hình thật, câu hết cần trong hồ giả, gặp chuyện lạ thì không bấm bậy."""
 import random
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import cv2
@@ -9,7 +11,7 @@ import pytest
 import ho_gia
 from coc import climb, fish, learn
 from coc.vision import Reader, Word
-from ho_gia import READ, Clock, Lake, real
+from ho_gia import READ, REAL, Clock, Lake, real
 
 HURT = ("mất cá", "trượt", "thoát", "thoát nhầm", "bấm vào bảng mua", "chạm mặt nước", "xả mồi")   # những chuyện không được xảy ra
 
@@ -137,6 +139,13 @@ def test_bang_ca_nho_tu_dong_truoc_khi_doc_kip(play):
     lake, f, log = play(rods=12, mix={"xanh": 3, "quà": 1}, brief=0.6)
     assert lake.rods == 0 and f.done == 12 and not f.lost and clean(lake), log
     assert f.catch["chưa kịp đọc"]
+
+
+def test_qua_tu_dong_van_ghi_la_qua(play, monkeypatch):
+    """Bảng quà ngoài đời hiện hơn một giây rồi tự đóng: vẫn phải ghi là được quà, không phải cá chưa kịp đọc."""
+    monkeypatch.setitem(ho_gia.PAGES, "quà", [("qua-khac", "")])
+    lake, f, log = play(rods=6, mix={"quà": 1}, brief=1.4)
+    assert f.catch == {"quà": 6} and lake.rods == 0 and clean(lake), log
 
 
 def test_mang_dung_mot_luc_roi_cau_tiep(play):
@@ -426,8 +435,10 @@ RARE = {"tím": 30, "vàng": 15, "đỏ": 5}
 
 @pytest.mark.parametrize("machine,least", [
     ({}, 1), (dict(lag=(0.2, 0.02)), 0.99), (dict(lag=(0.4, 0.05)), 0.97), (dict(frame=0.12, age=0.06, lag=(0.25, 0.03)), 0.98),
-    (dict(spike=0.1), 0.95), (dict(deaf=0.03), 0.99), (dict(speed=444), 0.99), (dict(speed=200), 0.99)],
-    ids=["LDPlayer 14", "Android 9", "Android 9 máy yếu", "không chụp thẳng được", "hay khựng", "nuốt cú bấm", "chạy nhanh", "chạy chậm"])
+    (dict(spike=0.1), 0.95), (dict(deaf=0.03), 0.99), (dict(speed=444), 0.99), (dict(speed=200), 0.99),
+    (dict(quick=0.022, lag=(0.14, 0.015)), 0.99), (dict(quick=0.022, lag=(0.17, 0.03), spike=0.03, long=0.2), 0.97),
+    (dict(quick=0.022, lag=(0.16, 0.03), frame=0.045, age=0.02, jerk=0.15), 0.97), (dict(quick=0.022, lag=(0.17, 0.03), frame=0.05, age=0.025, jerk=0.3), 0.97)],
+    ids=["LDPlayer 14", "Android 9", "Android 9 máy yếu", "không chụp thẳng được", "hay khựng", "nuốt cú bấm", "chạy nhanh", "chạy chậm", "MuMu", "MuMu máy bận", "MuMu giật", "MuMu giật nhiều"])
 def test_canh_vung_vang(clock, monkeypatch, machine, least):
     ho_gia.eyes_off(monkeypatch)
     hits = misses = lost = 0
@@ -440,7 +451,82 @@ def test_canh_vung_vang(clock, monkeypatch, machine, least):
     assert lost <= 2 * (least < 0.96) and hits / (hits + misses) >= least, (hits, misses, lost)   # máy hay khựng thì cho mất 2 trên 400 con
 
 
+REAL_PATH = [(0.0, 499), (0.034, 490), (0.073, 485), (0.121, 470), (0.169, 465), (0.215, 450), (0.258, 431), (0.301, 431), (0.354, 406), (0.407, 397),
+             (0.453, 367), (0.508, 367), (0.562, 353), (0.609, 338), (0.652, 318), (0.698, 304), (0.751, 294), (0.807, 284), (0.854, 264), (0.9, 257),
+             (0.952, 286), (1.001, 286), (1.056, 296), (1.111, 316), (1.16, 330), (1.213, 330), (1.265, 350), (1.311, 350), (1.43, 389), (1.715, 478),
+             (1.76, 478), (1.813, 497), (1.865, 511), (1.918, 531), (1.973, 546), (2.029, 546), (2.09, 565), (2.142, 599), (2.191, 599), (2.234, 639),
+             (2.269, 648), (2.32, 663), (2.385, 668), (2.444, 671), (2.502, 641), (2.566, 632), (2.634, 622), (2.693, 607), (2.743, 573), (2.797, 573),
+             (2.844, 558)]   # con trượt ở game Trung thật trên MuMu lúc máy bận, 30/12: (giây, chỗ đứng)
+
+
+def test_con_truot_that_luc_may_bi_giat():
+    """Máy bận thì game rớt khung hình: con trượt lúc đứng lúc vọt, chạy chậm hơn mọi khi. Cách đoán theo mấy ảnh cuối bỏ qua nửa số ảnh, chỗ đoán lệch cả trăm điểm."""
+    off, blind = [], 0
+    for i in range(6, len(REAL_PATH) - 1):
+        now, t = fish.glide(REAL_PATH[max(0, i - 20):i + 1]), REAL_PATH[i][0]
+        blind += now is None
+        for later, x in REAL_PATH[i + 1:] if now else ():
+            if 0.1 < later - t < 0.25:   # cú bấm tới nơi vào chừng này
+                at = (now[1] + now[0] * (later - t)) % fish.LOOP
+                off.append(abs(x - fish.LEFT - min(at, fish.LOOP - at)))
+    assert blind < 5 and np.mean(off) < 12 and np.mean(np.array(off) > 30) < 0.03, (blind, np.mean(off), max(off))
+
+
+def test_khong_kip_thay_bang_thi_khong_bao_mat_ca(play):
+    """30/12: lệnh bấm nghẽn 2 giây, bảng quà hiện rồi đóng trong lúc đó, tool báo mất cá. Chưa phải kéo cần thì làm sao mất được."""
+    lake, f, log = play(rods=6, mix={"quà": 1}, brief=0.02)
+    assert f.done == 6 and not f.lost and f.catch["chưa kịp đọc"], log
+
+
 def test_con_truot_dung_yen_thi_khong_bam():
     f = fish.Fisher(None, None)
     assert f.due([(i * 0.02, 400) for i in range(9)], 350, 450) is None
     assert f.due([(i * 0.02, 400 + 6 * i) for i in range(9)], 440, 560) is not None
+
+
+# ---- bản Trung ----
+TRUNG = r'''
+import os, sys
+os.environ["COC_BAN"] = "trung"
+import cv2
+from coc import fish
+from coc.ban import must_be_checked
+from coc.learn import about_bait
+from coc.vision import Word
+sys.path.append("tests")
+from doc_nho import quick_reader
+
+anh = {n: cv2.imread(f"tests/anh-that/trung-{n}.jpg") for n in ("ca-ranh", "ca-ky-luc", "ca-khong-ky-luc", "ca-qua", "nha-cau-ca")}   # chụp ở game Trung thật 30/12/2026
+class May:
+    at = "ca-ranh"
+    def screenshot(self): return anh[self.at]
+f = fish.Fisher(May(), quick_reader())
+must_be_checked("Câu cá")
+
+# hồ: đọc được tên màn, số cần, hệ số nhân, nút xanh, và không có bịch mồi nào
+ho = anh["ca-ranh"]
+assert f.titled(ho) and fish.button(ho) == "xanh" and f.number(ho[fish.RODS]) == 8175 and f.multiplier(ho) == 1 and f.shelf(ho) == 0
+assert not fish.has_gift(ho) and not f.titled(anh["nha-cau-ca"])
+
+# bảng kết quả: có kỷ lục, không kỷ lục (không có tên, độ hiếm nhìn ở quầng sáng), và quà
+assert [f.read(anh[n]) for n in ("ca-ky-luc", "ca-khong-ky-luc", "ca-qua")] == [("对虾", 0.05, "cá nhân", "tím"), ("", 0.05, "", "tím"), (None, None, "", "xanh")]
+assert [fish.record(t) for t in ("刷新个人纪录！", "刷新团队纪录！", "刷新全服纪录！", "恭喜获得")] == ["cá nhân", "đội", "máy chủ", None]
+
+assert [fish.fish_name(t) for t in ("一竹荚鱼", "竹荚鱼一", "鲢鱼")] == ["竹荚鱼", "竹荚鱼", "鲢鱼"]   # vạch trang trí cạnh tên bị đọc thành chữ 一
+
+# đứng ở màn chính thì tự tìm ra ô sự kiện
+May.at = "nha-cau-ca"
+x, y = f.entrance(anh["nha-cau-ca"])
+assert x == 818 and 600 < y < 720 and f.label(anh["nha-cau-ca"], (735, 1535, 880, 1582), "Trại|Camp")
+
+# bảng mồi: đang mở thì đứng chờ người chơi, không bao giờ bấm
+for chu in ("打窝", "通知队友打窝", "使用后可使全队幸运等级+1，持续10分钟"):
+    assert about_bait([Word(chu, 700, 900)]), chu
+assert not about_bait([Word(t, 0, 0) for t in ("钓鱼大赛", "图鉴", "奖励", "恭喜获得", "开心收下")])
+print("ĐẠT")
+'''
+
+
+def test_cau_ca_ban_trung():
+    out = subprocess.run([sys.executable, "-X", "utf8", "-c", TRUNG], cwd=REAL.parent.parent, capture_output=True, text=True, encoding="utf-8")
+    assert out.returncode == 0 and "ĐẠT" in out.stdout, out.stdout + out.stderr
