@@ -95,6 +95,7 @@ Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, l�
 | Tool báo tài khoản vừa mở ở **máy khác** | Game chỉ cho chơi ở một nơi. Thoát game ở máy kia rồi bấm **Bắt đầu** |
 | Mở `chay.bat` mà cửa sổ đen đòi cài Python | Bạn tải nhầm bản mã nguồn. Tải lại bằng link ở đầu trang |
 | Máy chậm | Tắt bớt phần mềm khác. Máy 8 GB RAM chỉ nên mở một giả lập |
+| Điện thoại báo **gói có vẻ không hợp lệ** khi cài app | Tệp bị hỏng lúc tải, hay gặp khi máy đổi giữa Wi-Fi và 5G. Xóa tệp coc-tool vừa tải rồi tải lại bằng một mạng |
 | Tool dừng mà không rõ vì sao | Chọn lần chạy đó ở ô **Nhật ký**, xem mấy dòng cuối. Trên điện thoại thì vào **Lịch sử các lần chạy** |
 | Không biết mình dùng bản mới chưa | Số trên tiêu đề cửa sổ, hay ở cuối màn chính của app, phải trùng với số ở [trang tải](https://github.com/AnyPham/coc-tool/releases/latest) |
 
