@@ -8,8 +8,9 @@
    "Nhanh hơn: điện thoại đọc chữ nhanh gấp 2 tới 4 lần, bớt các khoảng đứng chờ trước khi bấm.",
    "Có bong bóng chat Messenger, Zalo nổi trên game thì tool vẫn chơi và không bấm trúng bong bóng. Mở app khác rồi quay lại game là tool tự chạy tiếp.",
    "Từ bản này, tool có gì mới thì app hiện bảng báo, bấm Cập nhật là xong, không phải tải hay cài lại.",
+   "Máy tắt app giữa chừng thì tool tự chạy lại rồi làm tiếp.",
    "Lưu lại nhật ký của từng lần chạy để xem lỗi xảy ra lúc nào, chép hay gửi đi được.",
-   "Dừng tool thì chốt kết quả của cả lần chạy, ở cả 4 tool."
+   "Dừng tool thì có bảng chốt kết quả của cả lần chạy, ở cả 4 tool."
   ]
  },
  {
