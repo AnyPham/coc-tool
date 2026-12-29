@@ -349,7 +349,8 @@ class Fisher:
     def player(self, img):
         """Người chơi đang mở bảng mồi câu: để yên cho họ xả, quá một phút thì coi như bỏ quên ở đó. True là vừa chờ."""
         first, self.asked, end = not self.asked, True, time.perf_counter() + 60
-        if not first or not about_bait(self.reader.read(img)):
+        # Nhìn hai lần: vừa bấm Bắt đầu thì trang Câu cá của app điện thoại còn chưa tắt hẳn, trang đó cũng nói về bịch mồi.
+        if not first or not all(about_bait(self.reader.read(i())) for i in (lambda: img, self.device.screenshot)):
             return False
         self.log("Bạn đang mở bảng mồi câu, tool đứng chờ bạn làm xong.")
         while time.perf_counter() < end and not button(self.device.screenshot()):

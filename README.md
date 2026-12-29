@@ -4,11 +4,11 @@ Tool tự chơi game **Chiến Thú Hỗn Chiến (Clash of Critters)**. Bạn b
 
 ### 💻 [Tải cho máy tính Windows](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip)
 
-**Đang là bản 16, ngày 29/12/2026.** Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
+**Đang là bản 17, ngày 29/12/2026.** Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
 
 ### 📱 [Tải cho điện thoại Android](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk)
 
-**Đang là bản 16, ngày 29/12/2026.** Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
+**Đang là bản 17, ngày 29/12/2026.** Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
 
 Hai link trên luôn tải bản mới nhất. Mở tool lên là thấy số bản đang dùng, thấy nhỏ hơn số ở đây thì bạn đang dùng bản cũ.
 
@@ -23,13 +23,13 @@ Máy cần Android 11 trở lên và đã cài game. Có đủ 4 tool như trên
 3. Mở **COC Tool**, bấm **Bật quyền** rồi làm theo từng dòng trên màn hình. Chỉ làm một lần.
 4. Chọn tool, bấm **Bắt đầu**. Máy hỏi quay màn hình thì bấm **Bắt đầu ngay** (có máy ghi **Bắt đầu**), tool mới nhìn nhanh được như trên máy tính. Hình chỉ để tool nhìn, không lưu, không gửi đi đâu. App tự mở game và chơi.
 
-Trong game có một nút nhỏ ở góc trên: đỏ là đang chạy, bấm vào để dừng; vàng là đang nghỉ, bấm vào để chạy tiếp.
+Trong game có một nút nhỏ ở góc trên: đỏ là đang chạy, vàng là đang nghỉ. Vướng chỗ nào thì kéo nó đi chỗ khác. Bấm vào thì mở cửa sổ nhỏ ngay trên game để dừng, chạy tiếp hay đổi qua tool khác. Đang mở cửa sổ thì tool đứng chờ, chạm ra ngoài là đóng.
 
-Tool đang chạy thì màn hình phải sáng và game phải nằm trước màn hình, nên bạn đừng dùng máy làm việc khác. Có cuộc gọi hay bạn chuyển sang app khác thì tool đứng chờ, về lại game là nó làm tiếp. Bong bóng chat Messenger, Zalo nằm đè lên game thì không sao, tool tự né. Muốn nghỉ hẳn thì bấm nút đỏ, vì ra màn hình chính một lát là tool tự mở lại game.
+Tool đang chạy thì màn hình phải sáng và game phải nằm trước màn hình, nên bạn đừng dùng máy làm việc khác. Có cuộc gọi hay bạn chuyển sang app khác thì tool đứng chờ, về lại game là nó làm tiếp. Bong bóng chat Messenger, Zalo nằm đè lên game thì không sao, tool tự né. Muốn nghỉ hẳn thì bấm nút đỏ rồi bấm **Dừng**, vì ra màn hình chính một lát là tool tự mở lại game.
 
 **Có bản mới** thì mở app lên là thấy bảng báo, bấm **Cập nhật** là xong, không phải tải hay cài lại app. Lâu lâu có bản phải thay cả app thì bảng sẽ ghi **Tải app mới**.
 
-**Muốn xem lại lỗi** thì bấm **Lịch sử các lần chạy** ở cuối màn chính của app. Mỗi lần chạy có đủ nhật ký và kết quả, bấm **Chép** hay **Gửi** để đưa cho người khác xem.
+**Muốn xem lại lỗi** thì bấm **Lịch sử các lần chạy** ở cuối màn chính của app. Mỗi lần chạy có đủ nhật ký và kết quả, bấm **Chép** hay **Gửi** để đưa cho người khác xem. App giữ 20 lần gần nhất, cũ hơn thì tự xóa. Muốn xóa sạch thì bấm **Xóa hết lịch sử** ở đầu trang đó.
 
 ### Play Protect chặn không cho cài
 
@@ -148,6 +148,7 @@ Viết bằng Python 3.12: chụp màn hình và bấm qua ADB, đọc chữ b�
 | `coc/device.py`, `vision.py`, `faces.py` | chụp và bấm giả lập, đọc chữ, nhận mặt thú |
 | `kich-ban/` | luật tìm cổ vật và chữ tiếng Trung |
 | `coc/phone.py`, `long.py`, `ocr.py` | bản điện thoại: chụp và bấm qua dịch vụ Trợ năng, ghép màn hình dài về khuôn 900x1600, đọc chữ |
+| `coc/bubble.py` | nút nổi và cửa sổ nhỏ trong game của app điện thoại |
 | `coc/cac-ban.json` | các bản đã ra và có gì mới |
 | `android/` | app Android bọc ngoài, viết bằng Kotlin, chạy phần Python bằng Chaquopy |
 

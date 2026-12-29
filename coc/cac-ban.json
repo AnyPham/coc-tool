@@ -1,5 +1,17 @@
 [
  {
+  "so": 17,
+  "ngay": "29/12/2026",
+  "app": 16,
+  "moi": [
+   "Nút nổi trong game kéo đi chỗ nào cũng được. Nằm trên game thì nó trong suốt một phần, tool vẫn nhìn được phía dưới.",
+   "Bấm vào nút nổi thì mở cửa sổ nhỏ ngay trên game: dừng, chạy tiếp, hay đổi qua tool khác trong 4 tool, không nhảy về app nữa. Đang mở cửa sổ thì tool đứng chờ, chạm ra ngoài là đóng.",
+   "Lịch sử chỉ giữ 20 lần chạy gần nhất, cũ hơn thì tự xóa. Có thêm nút xóa hết lịch sử, cả trên điện thoại lẫn máy tính.",
+   "Câu cá: lúc mới bắt đầu không còn đứng chờ một phút.",
+   "Cập nhật xong, bấm Bắt đầu một tool thì nút nổi mới và nút xóa lịch sử mới hiện ra."
+  ]
+ },
+ {
   "so": 16,
   "ngay": "29/12/2026",
   "app": 16,

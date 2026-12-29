@@ -67,6 +67,7 @@ class Phone:
         self.bubbles = []      # chỗ của các thứ nhỏ nổi trên game: (trái, trên, phải, dưới), điểm của màn hình thật
         self.kept = -9, None   # ảnh vừa chụp để xem game có bị che không: (lúc nào, ảnh)
         self.looks, self.looking = 0, 0   # đã nhìn mấy lần, tổng cộng mất mấy giây
+        self.bar = None        # nút nổi kéo đi được (bubble.py), None nếu không gắn được
 
     def stop(self):
         self.stopped = True
@@ -76,6 +77,8 @@ class Phone:
     # ---- nhìn ----
     def busy(self):
         """Người dùng đang bận dùng điện thoại: lời báo, None nếu đang ở trong game."""
+        if self.bar and self.bar.taken():
+            return "Bạn đang dùng nút nổi, tool đứng chờ."
         if self.hands.calling():
             return "Đang có cuộc gọi, tool đứng chờ."
         name, place = self.scene()
@@ -148,7 +151,8 @@ class Phone:
             return None
         self.looks, self.looking = self.looks + 1, self.looking + time.perf_counter() - begin
         self.zoom = shot.screen / shot.wide
-        return np.frombuffer(shot.data, np.uint8).reshape(shot.tall, shot.stride)[:, :4 * shot.wide].reshape(shot.tall, shot.wide, 4)
+        raw = np.frombuffer(shot.data, np.uint8).reshape(shot.tall, shot.stride)[:, :4 * shot.wide].reshape(shot.tall, shot.wide, 4)
+        return self.bar.through(raw, self.zoom) if self.bar else raw
 
     def raw(self):
         """Màn hình thật, đủ nét."""
@@ -214,6 +218,10 @@ class Phone:
         return self.draw(strokes, wait)
 
     def draw(self, strokes, wait=True):
+        if self.bar:
+            if self.bar.taken():   # cửa sổ nhỏ vừa mở ra: đừng bấm trúng nó
+                raise Paused
+            self.bar.under(strokes)
         first = strokes[0][0]
         flat = [len(strokes)]
         for start, last, *spots in strokes:
@@ -340,13 +348,35 @@ def quickest(hands, ocr):
     return best, took[best]
 
 
+def bubble(hands):
+    """Gắn phần kéo đi được và cửa sổ nhỏ vào nút nổi của app. Không gắn được thì nút vẫn dùng như cũ."""
+    try:
+        from .bubble import attach
+        return attach(hands)
+    except ImportError:   # máy tính không có nút nổi
+        return None
+    except Exception as e:
+        hands.say(f"Không mở được cửa sổ nhỏ cho nút nổi: {e}")
+
+
 reader, now, speed = None, None, ""   # máy đọc chữ nạp một lần dùng mãi; điện thoại đang được bấm; máy này đọc chữ nhanh chừng nào
 
 
 def run(hands, name, values):
-    """Chạy tool tên name tới khi xong. values là các ô cài đặt, viết kiểu JSON. App lo để mỗi lúc chỉ một tool chạy."""
+    """Chạy tool tên name tới khi xong, người dùng chọn tool khác trong cửa sổ nhỏ thì chạy tiếp tool đó.
+    values là các ô cài đặt, viết kiểu JSON. App lo để mỗi lúc chỉ một tool chạy."""
+    bar = bubble(hands)
+    while name:
+        play(hands, bar, name, values)
+        name, values = bar.turn() if bar else (None, None)
+
+
+def play(hands, bar, name, values):
     global reader, now, speed
     now = phone = Phone(hands, fold=name != "Tìm cổ vật", live=True)   # màn cổ vật thì tool tự tìm chữ, khỏi ghép
+    phone.bar = bar
+    if bar:
+        bar.phone = phone
     try:
         if phone.front() != GAME:
             phone.open(GAME)
@@ -370,4 +400,6 @@ def run(hands, name, values):
 
 def stop():
     if now:
+        if now.bar:
+            now.bar.next = None   # dừng hẳn, thôi đổi tool
         now.stop()

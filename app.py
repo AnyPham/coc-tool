@@ -9,6 +9,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from tkinter import messagebox
 
 import customtkinter as ctk
 
@@ -27,7 +28,7 @@ NO_DEVICE = "Chưa thấy giả lập"
 LOCKS = Path(tempfile.gettempdir())
 LOG = Path(__file__).parent / f"nhat-ky{MARK}.txt"   # chép lại những gì hiện trong ô nhật ký, mỗi lần bấm Bắt đầu là ghi mới
 PAST = Path(__file__).parent / f"lich-su{MARK}"      # nhật ký của các lần chạy trước, mỗi lần một tệp, để xem lại lỗi xảy ra lúc nào
-KEEP, NOW = 60, "Lần này"
+KEEP, NOW = 20, "Lần này"
 
 
 @contextmanager
@@ -91,6 +92,8 @@ class App(ctk.CTk):
         row = ctk.CTkFrame(self.main, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(4, 0))
         ctk.CTkLabel(row, text="Nhật ký").pack(side="left")
+        self.wipe = ctk.CTkButton(row, text="Xóa lịch sử", width=96, height=26, fg_color=LINE, hover_color=RED, command=self.forget)
+        self.wipe.pack(side="right", padx=(8, 0))
         self.pick = ctk.CTkOptionMenu(row, values=[NOW], width=250, height=26, fg_color=LINE, button_color=LINE, button_hover_color=LINE, command=self.show)
         self.pick.pack(side="right")
         self.out, self.old = (ctk.CTkTextbox(self.main, fg_color=CARD, border_color=LINE, border_width=1, wrap="word", state="disabled") for _ in range(2))
@@ -172,13 +175,22 @@ class App(ctk.CTk):
         self.note(text, mode)
         self.draw()
 
-    def look_back(self):
-        """Bày các lần chạy trước lên ô chọn, mới nhất đứng đầu. Quá KEEP lần thì bỏ lần cũ nhất."""
-        files = sorted(PAST.glob("*.txt"), reverse=True)
-        for path in files[KEEP:]:
+    def look_back(self, keep=KEEP):
+        """Bày các lần chạy trước lên ô chọn, mới nhất đứng đầu. Chỉ giữ keep lần gần nhất tính cả lần này, cũ hơn thì xóa."""
+        files = [p for p in sorted(PAST.glob("*.txt"), reverse=True) if p != self.file]
+        left = max(0, keep - bool(self.file))
+        for path in files[left:]:
             path.unlink(missing_ok=True)
-        self.past = {f"{p.name[9:11]}:{p.name[11:13]}:{p.name[13:15]} {p.name[6:8]}/{p.name[4:6]}  {p.stem[16:]}": p for p in files[:KEEP] if p != self.file}
+        self.past = {f"{p.name[9:11]}:{p.name[11:13]}:{p.name[13:15]} {p.name[6:8]}/{p.name[4:6]}  {p.stem[16:]}": p for p in files[:left]}
         self.pick.configure(values=[NOW, *self.past])
+        self.wipe.configure(state="normal" if self.past else "disabled")
+
+    def forget(self):
+        """Bấm Xóa lịch sử: chỉ còn lại lần này."""
+        if messagebox.askyesno("Xóa lịch sử", "Nhật ký của các lần chạy trước sẽ mất, không lấy lại được. Những gì tool đã học vẫn còn. Xóa hết?", parent=self):
+            self.look_back(0)
+            self.pick.set(NOW)
+            self.show(NOW)
 
     def show(self, name):
         """Xem nhật ký của lần chạy đã chọn. Lần này thì là ô đang chạy."""

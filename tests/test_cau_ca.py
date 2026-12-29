@@ -1,5 +1,6 @@
 """Tool câu cá: nhìn đúng khung hình thật, câu hết cần trong hồ giả, gặp chuyện lạ thì không bấm bậy."""
 import random
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 
 import ho_gia
 from coc import climb, fish, learn
-from coc.vision import Reader
+from coc.vision import Reader, Word
 from ho_gia import READ, Clock, Lake, real
 
 HURT = ("mất cá", "trượt", "thoát", "thoát nhầm", "bấm vào bảng mua", "chạm mặt nước", "xả mồi")   # những chuyện không được xảy ra
@@ -220,6 +221,13 @@ def test_ban_dang_mo_bang_moi_thi_tool_dung_cho(play, clock, reader, lasts):
     f.run()
     assert lake.tally["mở"] == 1 and log.count("Bạn đang mở bảng mồi câu, tool đứng chờ bạn làm xong.") == 1, log
     assert lake.tally["đóng bảng mồi"] == (lasts > 60) and lake.rods == 0 and f.done == 4 and clean(lake), (lake.tally, log)
+
+
+def test_vua_bam_bat_dau_con_thay_trang_cua_app_thi_khong_cho(clock):
+    """29/12: trang Câu cá của app điện thoại cũng nói về bịch mồi. Nó chưa tắt hẳn thì tool tưởng là bảng mồi câu, đứng chờ một phút."""
+    lake, log, page = Lake(clock), [], np.zeros((1600, 900, 3), np.uint8)
+    f = fish.Fisher(lake, SimpleNamespace(read=lambda img: [Word("Câu được bịch mồi thì tool báo", 0, 0)] if img is page else []), log.append)
+    assert not f.player(page) and not log
 
 
 def test_khong_bao_gio_bam_trung_o_bich_moi(clock):

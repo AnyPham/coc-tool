@@ -100,18 +100,26 @@ def test_xem_lai_nhat_ky_cac_lan_truoc(window, monkeypatch):
     """29/12: muốn mỗi lần chạy đều được lưu lại để biết lỗi xảy ra lúc nào."""
     app.PAST.mkdir()
     for i in range(app.KEEP + 3):
-        (app.PAST / f"20261228-10{i // 60:02d}{i % 60:02d} Câu cá.txt").write_text(f"lần {i}", "utf-8")
+        (app.PAST / f"20261228-1000{i:02d} Câu cá.txt").write_text(f"lần {i}", "utf-8")
     monkeypatch.setattr(window, "reader", object())
     monkeypatch.setattr(app, "Device", lambda serial: type("", (), {"fit": lambda self: 1})())
     window.tool = Tool("Chạy ải", "", lambda device, reader, log, v: type("", (), {"run": lambda self: log("lần này đây"), "stop": lambda self: None})())
     window.start()
     wait(window, lambda: window.thread is None)
     names = window.pick.cget("values")
-    assert names[:2] == [app.NOW, "10:01:02 28/12  Câu cá"] and len([*app.PAST.iterdir()]) == app.KEEP + 1 and "lần này đây" in window.file.read_text("utf-8")
+    assert names[:2] == [app.NOW, f"10:00:{app.KEEP + 2} 28/12  Câu cá"] and len([*app.PAST.iterdir()]) == app.KEEP and "lần này đây" in window.file.read_text("utf-8")
     window.show(names[1])
     assert window.old.winfo_manager() and not window.out.winfo_manager() and window.old.get("1.0", "end").strip() == f"lần {app.KEEP + 2}"
     window.show(app.NOW)
     assert window.out.winfo_manager() and not window.old.winfo_manager() and "lần này đây" in window.out.get("1.0", "end")
+    window.show(names[1])
+    monkeypatch.setattr(app.messagebox, "askyesno", lambda *_, **__: False)
+    window.wipe.invoke()
+    assert len([*app.PAST.iterdir()]) == app.KEEP and window.old.winfo_manager()
+    monkeypatch.setattr(app.messagebox, "askyesno", lambda *_, **__: True)
+    window.wipe.invoke()   # xóa hết thì vẫn chừa lần này
+    assert [*app.PAST.iterdir()] == [window.file] and window.pick.cget("values") == [app.NOW] and window.out.winfo_manager()
+    assert window.wipe.cget("state") == "disabled"
 
 
 def test_cua_so_ngu_quen_thi_nhat_ky_van_du_va_danh_thuc_no(window):
