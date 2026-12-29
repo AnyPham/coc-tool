@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.util.Log
 import android.widget.Toast
 import java.io.File
@@ -73,7 +76,7 @@ object Run {
 
     /**
      * Lần chạy vừa bị máy tắt giữa chừng: thiếu RAM là Android tắt app, rồi tự bật lại dịch vụ Trợ năng. Có thì tool tự chạy tiếp.
-     * Chạy chưa được 2 phút đã bị tắt thì thôi, kẻo cứ chạy lại rồi lại bị tắt mãi. Câu cá thì phải hỏi lại quyền quay màn hình.
+     * Chạy chưa được 2 phút đã bị tắt thì thôi, kẻo cứ chạy lại rồi lại bị tắt mãi. Câu cá thì phải có quyền quay màn hình, mà không có ai để hỏi.
      */
     fun broken(c: Context) = past(c).firstOrNull()?.takeIf {
         tool == null && it.result == null && it.tool != "Câu cá" && it.file.lastModified() - it.begin.time > 120_000 && fresh(it)
@@ -82,24 +85,28 @@ object Run {
 
     fun again(hands: Hands, p: Past) {
         val t = Tools.all(hands).find { it.name == p.tool } ?: return
-        if (tool == null && fresh(p)) begin(hands, t.name, Saved(hands).values(t), "Máy vừa tắt app giữa chừng, tool tự chạy tiếp.")
+        if (tool == null && fresh(p)) begin(hands, t.name, Saved(hands).values(t), "Máy vừa tắt app giữa chừng, tool tự chạy tiếp nhưng nhìn chậm hơn. Muốn nhanh như cũ thì bấm Dừng rồi Bắt đầu.")
     }
 
-    /** Bấm nút trên thanh nổi. Câu cá phải hỏi quyền quay màn hình nên phải qua app. */
+    /** Bấm nút trên thanh nổi: qua app để hỏi quyền quay màn hình. Máy không cho mở app từ đây (Xiaomi chưa bật quyền) thì cứ chạy, nhìn chậm hơn. */
     fun again(c: Context) {
         val t = Tools.all(c).find { it.name == wish(c) }
-        if (t == null || t.name == "Câu cá")
-            return c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("run", t?.name))
-        begin(c, t.name, Saved(c).values(t))
+        opened = false
+        c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("run", t?.name))
+        if (t != null && t.name != "Câu cá") Handler(Looper.getMainLooper()).postDelayed({
+            if (!opened) begin(c, t.name, Saved(c).values(t), "Máy không cho mở COC Tool từ nút này nên tool nhìn chậm. Muốn nhanh thì mở COC Tool rồi bấm Bắt đầu.")
+        }, 2000)
     }
+    @Volatile var opened = false   // app vừa mở lên được
 
-    fun begin(c: Context, name: String, values: String, why: String? = null) {
+    /** Chạy tool, trả về true nếu chạy được. */
+    fun begin(c: Context, name: String, values: String, why: String? = null): Boolean {
         val hands = Hands.now
-        if (tool != null) return
-        if (Patch.doing != null) return Toast.makeText(c, "Đang cập nhật, chờ vài giây rồi bấm lại.", Toast.LENGTH_LONG).show()
-        if (hands == null) return Toast.makeText(c, "Máy chưa bật được dịch vụ. Vào Trợ năng tắt COC Tool rồi bật lại.", Toast.LENGTH_LONG).show()
-        if (c.packageManager.getLaunchIntentForPackage(GAME) == null)
-            return Toast.makeText(c, "Máy này chưa cài game Chiến Thú Hỗn Chiến.", Toast.LENGTH_LONG).show()
+        if (tool != null) return false
+        val no = if (Patch.doing != null) "Đang cập nhật, chờ vài giây rồi bấm lại."
+            else if (hands == null) "Máy chưa bật được dịch vụ. Vào Trợ năng tắt COC Tool rồi bật lại."
+            else if (c.packageManager.getLaunchIntentForPackage(GAME) == null) "Máy này chưa cài game Chiến Thú Hỗn Chiến." else null
+        if (no != null || hands == null) { Toast.makeText(c, no, Toast.LENGTH_LONG).show(); return false }
         Saved(c).recent = name
         turn++
         past(c).drop(KEEP - 1).forEach { it.file.delete() }
@@ -112,6 +119,7 @@ object Run {
         if (c is Activity) hands.open(GAME)   // bấm từ trang của app: đưa game lên trước ngay, kẻo tool tưởng bạn đang dùng app khác
         Patch.look(c) { if (it == null) hands.say("Có bản ${Patch.new?.number} mới hơn. Mở COC Tool, bấm Cập nhật.") }
         thread(name = "tool") {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)   // game đang chiếm hết máy thì tool vẫn đọc kịp
             try {
                 Brain.phone(hands).callAttr("run", hands, name, values)
             } catch (e: Throwable) {
@@ -122,6 +130,7 @@ object Run {
             Eye.close(hands)
             hands.refresh()
         }
+        return true
     }
 
     /** Nhắc tới khi tool dừng hẳn, vì có khi nó còn đang nạp nên chưa nghe được. */

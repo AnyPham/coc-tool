@@ -41,6 +41,7 @@ GO_ON = ["nhan", "tieptuc", "tieptyc", "xacnhan", "chapnhan", "dongy", "hoanthan
 AGREE = ["xacnhan", "chapnhan", "dongy", *keys("chap_nhan")]   # nút gật đầu: bảng hỏi chuyện hệ trọng thì không bấm
 GRAVE = ["xoa", "dangxuat", "dieukhoan", "chinhsach", "taikhoan", "sudung", "tieuhao", "tieuton", "roikhoi", "giaitan", "rutlui", "bocuoc", "thoat",
          *keys("hoi_ky")]
+BAIT = ["moicau", "xamoi", "thamoi", "racmoi", "dungmoi", "bichmoi", "tuimoi", "goimoi", "felicia", "fishbait"]   # mồi câu là của để dành: thấy nhắc tới thì chỉ được thoát ra
 LEAVE = {plain(t): t for t in ["Đóng", "Hủy", "Hủy bỏ", "Bỏ qua", "Để sau", "Lần sau", "Không", "Từ chối", "Quay lại", "Trở lại", "Đã hiểu",
                                "Tôi đã hiểu", "Chờ", "Thử lại", "Kết nối lại", "Khởi động lại", *keys("thoat")]}
 LOGIN = ["google", "facebook", "apple", "matkhau", "password", *keys("dang_nhap")]
@@ -93,11 +94,23 @@ def corner(img):
     return (x + 730, y + 110) if score > 0.9 else None
 
 
+def about_bait(words):
+    return any(k in plain(w.text) for w in words for k in BAIT)
+
+
+def go_on(img, words):
+    """Nút xanh như Nhận, Tiếp tục mà bấm vào không mất gì. None nếu không có."""
+    texts = [plain(w.text) for w in words]
+    # Trang bán hàng cũng có nút "Nhận", bấm vào là lạc sang bảng mua gói: có giá tiền thì chỉ được thoát ra.
+    if about_bait(words) or any(is_money(w.text.lower().replace("mùa", "")) or re.search(r"\d\d[.,]000", w.text) for w in words):
+        return None
+    grave = any(k in t for t in texts for k in GRAVE)
+    return green_button(img, words, [k for k in GO_ON if not grave or k not in AGREE])
+
+
 def ways(img, words, seat=lambda *at: at):
     """Các cách thoát an toàn thấy được ở màn này: {tên: chỗ bấm}, cách nên thử trước đứng trước."""
     texts = [plain(w.text) for w in words]
-    priced = any(is_money(w.text.lower().replace("mùa", "")) or re.search(r"\d\d[.,]000", w.text) for w in words)
-    grave = any(k in t for t in texts for k in GRAVE)
     leave = [(LEAVE[t], w) for name in LEAVE for t, w in zip(texts, words) if t == name]
     found = {"gập bảng lọc": find(words, "Đã triển khai") and seat(*FOLD),
              "nút X góc trên": spot(img, CORNER, slice(0, 1100), 0.8),
@@ -105,8 +118,7 @@ def ways(img, words, seat=lambda *at: at):
              "chữ chạm để tiếp tục": find(words, "Chạm điểm bất kì để tiếp tục|Chạm để tiếp tục|Chạm để đóng"),
              **{f"nút {name}": word for name, word in leave},
              "mũi tên quay ra": spot(img, ARROW, slice(1380, 1600), 0.9),
-             # Trang bán hàng cũng có nút "Nhận", bấm vào là lạc sang bảng mua gói: có giá tiền thì chỉ được thoát ra.
-             "nút xanh đi tiếp": None if priced else green_button(img, words, [k for k in GO_ON if not grave or k not in AGREE]),
+             "nút xanh đi tiếp": go_on(img, words),
              **{name: seat(*at) for name, at in BLANKS.items()}}
     return {name: at if isinstance(at, tuple) else (int(at.x), int(at.y)) for name, at in found.items() if at}
 

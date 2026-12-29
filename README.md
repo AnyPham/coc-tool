@@ -4,11 +4,13 @@ Tool tự chơi game **Chiến Thú Hỗn Chiến (Clash of Critters)**. Bạn b
 
 ### 💻 [Tải cho máy tính Windows](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.zip)
 
-Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
+**Đang là bản 16, ngày 29/12/2026.** Tải về, giải nén, bấm đúp là chạy. Mọi thứ tool cần đã có sẵn bên trong, không phải cài gì thêm.
 
 ### 📱 [Tải cho điện thoại Android](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk)
 
-Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
+**Đang là bản 16, ngày 29/12/2026.** Chạy thẳng trên điện thoại, không cần máy tính. Cách cài ở mục [Chơi trên điện thoại](#chơi-trên-điện-thoại).
+
+Hai link trên luôn tải bản mới nhất. Mở tool lên là thấy số bản đang dùng, thấy nhỏ hơn số ở đây thì bạn đang dùng bản cũ.
 
 > ⚠️ Tool bấm thay người chơi nên nhà phát hành **có thể khóa tài khoản**. Bạn nên thử bằng tài khoản phụ trước.
 
@@ -19,7 +21,7 @@ Máy cần Android 11 trở lên và đã cài game. Có đủ 4 tool như trên
 1. Mở trang này bằng điện thoại, bấm [tải app](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk) (khoảng 105 MB). Trình duyệt hỏi tệp có thể gây hại thì bấm **Vẫn tải xuống**. Tải xong thì bấm vào tệp `coc-tool.apk`.
 2. Máy hỏi có cho cài từ nguồn này không thì gạt cho phép, rồi bấm **Cài đặt**. Google Play Protect cảnh báo thì bấm **Chi tiết khác**, chọn **Vẫn cài đặt**. Nó chặn hẳn, không có nút cài tiếp thì xem [ở dưới](#play-protect-chặn-không-cho-cài).
 3. Mở **COC Tool**, bấm **Bật quyền** rồi làm theo từng dòng trên màn hình. Chỉ làm một lần.
-4. Chọn tool, bấm **Bắt đầu**. App tự mở game và chơi.
+4. Chọn tool, bấm **Bắt đầu**. Máy hỏi quay màn hình thì bấm **Bắt đầu ngay** (có máy ghi **Bắt đầu**), tool mới nhìn nhanh được như trên máy tính. Hình chỉ để tool nhìn, không lưu, không gửi đi đâu. App tự mở game và chơi.
 
 Trong game có một nút nhỏ ở góc trên: đỏ là đang chạy, bấm vào để dừng; vàng là đang nghỉ, bấm vào để chạy tiếp.
 
@@ -82,7 +84,7 @@ Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game
 
 **Tìm cổ vật.** Tự đi săn cổ vật, được món phá kỷ lục thì rút lui để giữ. Trước khi bấm Bắt đầu, bạn mở sẵn màn **Phiêu Lưu Cổ Vật**. Nó đi tới khi hết đuốc, muốn ít hơn thì ghi **Số lượt**.
 
-**Câu cá.** Bấm **Bắt đầu** là tool tự vào Cuộc Thi Câu Cá, thả cần, canh vùng vàng và kéo cá tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ rồi vào. Hệ số nhân bạn đặt trong game sao thì tool câu vậy: x10 thì mỗi lần câu tốn 10 cần và điểm nhân 10.
+**Câu cá.** Bấm **Bắt đầu** là tool tự vào Cuộc Thi Câu Cá, thả cần, canh vùng vàng và kéo cá tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ rồi vào. Hệ số nhân bạn đặt trong game sao thì tool câu vậy: x10 thì mỗi lần câu tốn 10 cần và điểm nhân 10. Câu được bịch mồi thì tool báo ngay và cho biết bạn đang có mấy bịch (ô bịch đỏ bên phải hồ). Tool không bao giờ tự xả mồi, muốn xả lúc nào, bao nhiêu thì bạn tự bấm.
 
 Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, lần sau gặp lại là qua ngay. Game văng hay LDPlayer tự sập thì tool mở lại rồi chơi tiếp. Tool không bấm nút nào có giá tiền.
 

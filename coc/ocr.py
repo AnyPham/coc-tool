@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 SIDE, LESS, STEP = 736, 0.8, 32   # ảnh có cạnh ngắn từ chừng này trở lên thì thu nhỏ lại rồi mới dò cho nhanh; hai cạnh phải chia hết cho 32
-TALL, WIDE, BATCH = 48, 320, 6   # một dòng chữ đưa về cao 48, rộng ít nhất 320, mỗi lần đọc 6 dòng
+TALL, WIDE, BATCH = 48, 192, 6   # một dòng chữ đưa về cao 48, rộng ít nhất 192 (RapidOCR để 320, chậm gấp rưỡi mà chữ ra vẫn vậy), mỗi lần đọc 6 dòng
 LIKELY, SURE = 0.3, 0.5     # từng điểm ảnh, rồi cả khung, phải chắc chừng này mới coi là chữ; đọc ra chữ cũng vậy
 GROW = 1.6                  # mô hình chỉ khoanh phần lõi của dòng chữ, phải nới khung ra
 

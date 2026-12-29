@@ -71,7 +71,8 @@ TOOLS = [
          [("relearn", "Ghi nhớ lại thẻ thú (khi có thú mới)", False),
           ("rally", "Chạy song song: canh tổng tiến công, trận đánh chạy ngầm", False)]),
     Tool("Câu cá", "Bấm Bắt đầu là tool tự vào Cuộc Thi Câu Cá, câu tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ. "
-                   "Hệ số nhân 10 thì mỗi lần câu tốn 10 cần và điểm nhân 10.", fishing,
+                   "Hệ số nhân 10 thì mỗi lần câu tốn 10 cần và điểm nhân 10. "
+                   "Câu được bịch mồi thì tool báo bạn đang có mấy bịch, không bao giờ tự xả.", fishing,
          [("casts", "Số lần câu (0 = tới khi hết cần)", 0, 0, 99999),
           ("times", "Hệ số nhân (0 = để như trong game)", 0, 0, 500),
           ("keep", "Giữ lại ít nhất (cần câu)", 0, 0, 99999)],

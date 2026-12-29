@@ -24,7 +24,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # App điện thoại dựng sẵn ở nhánh apk, xem android/dua-len.sh
+          # App điện thoại dựng sẵn ở thẻ apk, xem android/dua-len.sh
           if git fetch -q --depth 1 origin apk; then git archive FETCH_HEAD | tar x -C ra; cat ra/coc-tool.apk.* > ra/coc-tool.apk; rm ra/coc-tool.apk.*; fi
           N=$(cat ra/coc-tool/so-ban.txt)
           gh release delete "ban-$N" --cleanup-tag --yes || true   # sửa thêm mà chưa lên số thì thay bản cùng số

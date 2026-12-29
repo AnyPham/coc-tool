@@ -257,9 +257,9 @@ class Climber:
             return "nhà"
         if self.hand.count(img) is not None:
             return "xếp"
-        if green(img, 1450, 1530) > 0.5 and find(self.reader.read(img[390:560]), "Chiến Thắng"):
+        if green(img, 1450, 1530) > 0.5 and self.headed(img[390:560], "Chiến Thắng"):
             return "thắng"
-        if green(img, 1350, 1420) > 0.35 and find(self.reader.read(img[250:520]), "Thất Bại"):
+        if green(img, 1350, 1420) > 0.35 and self.headed(img[250:520], "Thất Bại"):
             return "thua"
         if self.label(img[1265:1312, 715:870], "Bản Đồ"):
             return "bản đồ"
@@ -282,6 +282,11 @@ class Climber:
 
     def label(self, area, text):
         return find([Word(self.reader.line(area)[0], 0, 0)], text) is not None
+
+    def headed(self, area, text):
+        """Tên màn viết chữ thật to: máy đọc có khi tách nó ra làm hai khúc."""
+        words = self.reader.read(area)
+        return find([*words, Word(" ".join(w.text for w in words), 0, 0)], text) is not None
 
     def sure_stage(self, img):
         """Số ải. Đúng ải đang chờ thì tin ngay, ải khác phải giống nhau 4 giây, lúc mới mở tool thì hai lần nhìn."""

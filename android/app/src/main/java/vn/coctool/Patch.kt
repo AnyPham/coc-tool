@@ -29,7 +29,7 @@ class Version(val number: Int, val date: String, val app: Int, val items: List<S
 
 /**
  * Bản vá: tool có bản mới thì chỉ tải những tệp vừa đổi của phần Python về, khỏi tải và cài lại app.
- * android/va.py ghi va.json lên nhánh va của GitHub: dòng đầu là chữ ký bằng khóa của app, sau đó là số bản, có gì mới, mã SHA-256 của từng tệp.
+ * android/va.py ghi va.json lên thẻ va của GitHub: dòng đầu là chữ ký bằng khóa của app, sau đó là số bản, có gì mới, mã SHA-256 của từng tệp.
  */
 object Patch {
     /** Bản mới hơn bản đang dùng. items gom mọi điều mới kể từ bản đang dùng. */
@@ -40,7 +40,7 @@ object Patch {
     private var looked = 0L
 
     /**
-     * Lấy một tệp trên GitHub: at là nhánh hay lần ghi nào. Có nhà mạng chặn tên miền raw thì lấy qua cổng API, cổng đó mỗi giờ chỉ cho 60 lượt.
+     * Lấy một tệp trên GitHub: at là thẻ hay lần ghi nào. Có nhà mạng chặn tên miền raw thì lấy qua cổng API, cổng đó mỗi giờ chỉ cho 60 lượt.
      * Vừa đưa bản mới lên thì raw còn trả tệp cũ chừng 5 phút, cổng API thì 1 phút: đang cần ngay thì hỏi cổng API trước.
      */
     private fun get(at: String, name: String, quick: Boolean = false): ByteArray {

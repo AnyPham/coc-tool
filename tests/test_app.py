@@ -25,6 +25,7 @@ def window():
                 w = app.App()
                 break
         w.withdraw()
+        w.look()   # chọn sẵn giả lập, để bài nào chạy trước cũng được
         yield w
         w.destroy()
 

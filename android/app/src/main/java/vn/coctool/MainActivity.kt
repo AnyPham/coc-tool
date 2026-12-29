@@ -277,6 +277,7 @@ class MainActivity : Activity() {
         val views = mutableListOf<View>(title(t.name), words(t.hint, 15f, Look.SOFT).at(top = 10))
         if (box.childCount > 0) views += box.at(top = 16)
         views += main.at(top = 16)
+        views += words("Máy hỏi quay màn hình thì bấm Bắt đầu ngay, tool mới chạy nhanh. Hình chỉ để tool nhìn, không gửi đi đâu.", 13.5f, Look.SOFT).at(top = 8)
         views += end.at(top = 14)
         newer()?.let { views += it.at(top = 14) }
         views += row(words("Nhật ký", 16f, Look.TEXT, true).at(0, weight = 1f), link("Các lần trước") { side = LOGS; draw() }.at(-2)).at(top = 10)
@@ -296,24 +297,25 @@ class MainActivity : Activity() {
             .setNegativeButton("Thôi", null).show()
     }
 
-    private fun go(t: Tool) {
-        if (t.name == "Câu cá") @Suppress("DEPRECATION") startActivityForResult(Eye.ask(this), FILM) else Run.begin(this, t.name, saved.values(t))
-        refresh()
-    }
+    /** Hỏi quyền quay màn hình rồi mới chạy: có quay thì tool nhìn nhanh như trên máy tính. */
+    private fun go(@Suppress("UNUSED_PARAMETER") t: Tool) = @Suppress("DEPRECATION") startActivityForResult(Eye.ask(this), FILM)
 
     @Deprecated("Android cũ gọi hàm này")
     override fun onActivityResult(what: Int, result: Int, data: Intent?) {
         val t = tool
         if (what != FILM || t == null) return
-        if (result != RESULT_OK || data == null) return Toast.makeText(this, "Chưa cho quay màn hình thì tool không canh kịp cá.", Toast.LENGTH_LONG).show()
-        Eye.open(this, data)
-        Run.begin(this, t.name, saved.values(t))
+        if (result == RESULT_OK && data != null) { if (Run.begin(this, t.name, saved.values(t))) Eye.open(this, data); return refresh() }
+        val fish = t.name == "Câu cá"
+        dialog("Chưa cho quay màn hình", if (fish) "Không quay thì tool không canh kịp cá." else "Không quay thì tool nhìn màn hình rất chậm, vào tổng tiến công dễ trễ.")
+            .setPositiveButton("Cho quay") { _, _ -> go(t) }.setNegativeButton("Thôi", null)
+            .apply { if (!fish) setNeutralButton("Cứ chạy chậm") { _, _ -> Run.begin(this@MainActivity, t.name, saved.values(t)); refresh() } }.show()
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); wish(intent) }
 
     /** Mở từ thanh nổi trên game: vào thẳng trang của tool đó rồi chạy, hay vào nhật ký của lần vừa xong. */
     private fun wish(intent: Intent) {
+        Run.opened = true
         intent.getStringExtra("xem")?.let { side = it; asking = false; return draw() }
         val t = Tools.all(this).find { it.name == intent.getStringExtra("run") } ?: return
         tool = t; asking = false; side = null

@@ -1,9 +1,11 @@
 """Chạy tool ngay trên điện thoại Android. App gọi run() và stop() ở cuối tệp này, mọi thứ khác là chung với bản máy tính.
 
 hands là dịch vụ Trợ năng của app (Hands.kt), nó làm thay cho ADB:
-  shot(live)       : ảnh RGBA: data, wide, tall, stride (một hàng dài mấy byte); live là lấy từ luồng quay màn hình cho nhanh
+  shot(live)       : ảnh RGBA: data, wide, tall, stride (một hàng dài mấy byte), screen (bề ngang thật của màn hình, vì ảnh có khi đã thu nhỏ);
+                     live là lấy từ luồng quay màn hình cho nhanh, người dùng không cho quay thì vẫn là chụp
   touch(nét)       : vẽ các nét lên màn hình, trả về vật có over() và rest(mili giây)
   think(tên, số, cỡ): chạy một mô hình đọc chữ
+  threads(số)      : từ giờ đọc chữ bằng chừng này luồng
   calling()        : đang có cuộc gọi
   scene()          : dòng đầu là rộng, cao của màn hình, mỗi dòng sau là một cửa sổ đang mở, cái trên cùng trước: số hiệu, loại, trái, trên, phải, dưới
   owner(số hiệu)   : cửa sổ đó của app nào, None nếu Android không nói
@@ -55,7 +57,8 @@ class Phone:
 
     def __init__(self, hands, fold=True, live=False):
         self.hands, self.fold, self.live = hands, fold, live
-        self.long, self.k, self.size = Long(), 1, (TALL, WIDE)   # k: một điểm của ảnh rộng 900 là mấy điểm của màn hình thật
+        self.long, self.k, self.size = Long(), 1, (TALL, WIDE)   # k: một điểm của ảnh rộng 900 là mấy điểm của màn hình thật; size: cao, rộng thật
+        self.zoom = 1          # một điểm của ảnh nhận được là mấy điểm của màn hình thật
         self.wide = 0          # máy gập, máy tính bảng ngang hơn 9:16: bỏ mỗi bên chừng này điểm
         self.stopped, self.job = False, None
         self.left = None       # ra khỏi game từ lúc nào
@@ -63,6 +66,7 @@ class Phone:
         self.owners = {}       # số hiệu cửa sổ: tên gói
         self.bubbles = []      # chỗ của các thứ nhỏ nổi trên game: (trái, trên, phải, dưới), điểm của màn hình thật
         self.kept = -9, None   # ảnh vừa chụp để xem game có bị che không: (lúc nào, ảnh)
+        self.looks, self.looking = 0, 0   # đã nhìn mấy lần, tổng cộng mất mấy giây
 
     def stop(self):
         self.stopped = True
@@ -138,8 +142,13 @@ class Phone:
             raise Paused
 
     def picture(self):
+        begin = time.perf_counter()
         shot = self.hands.shot(self.live)
-        return shot and np.frombuffer(shot.data, np.uint8).reshape(shot.tall, shot.stride)[:, :4 * shot.wide].reshape(shot.tall, shot.wide, 4)
+        if shot is None:
+            return None
+        self.looks, self.looking = self.looks + 1, self.looking + time.perf_counter() - begin
+        self.zoom = shot.screen / shot.wide
+        return np.frombuffer(shot.data, np.uint8).reshape(shot.tall, shot.stride)[:, :4 * shot.wide].reshape(shot.tall, shot.wide, 4)
 
     def raw(self):
         """Màn hình thật, đủ nét."""
@@ -153,10 +162,11 @@ class Phone:
     def small(self, raw):
         """Thu ảnh về rộng 900."""
         h, w = raw.shape[:2]
-        self.size, self.k = (h, w), min(w / WIDE, h / TALL)   # ngang hơn 9:16 thì game vẽ theo bề cao, dư ra hai bên
+        k = min(w / WIDE, h / TALL)   # ngang hơn 9:16 thì game vẽ theo bề cao, dư ra hai bên
+        self.size, self.k = (h * self.zoom, w * self.zoom), k * self.zoom
         img = cv2.cvtColor(raw, cv2.COLOR_RGBA2BGR)
-        if w != WIDE or h != TALL:
-            img = cv2.resize(img, (round(w / self.k), round(h / self.k)), interpolation=cv2.INTER_AREA if self.k > 1 else cv2.INTER_LINEAR)
+        if (size := (round(w / k), round(h / k))) != (w, h):
+            img = cv2.resize(img, size, interpolation=cv2.INTER_AREA if k > 1 else cv2.INTER_LINEAR)
         self.wide = (img.shape[1] - WIDE) // 2
         return img[:, self.wide:self.wide + WIDE]
 
@@ -179,11 +189,13 @@ class Phone:
     def rows(self, img, part):
         """Ảnh img với khúc dưới vừa chụp lại, để canh kéo cá: từ bảng "Kéo cần đi!" trên thanh kéo tới hết nút X. Chỉ thu nhỏ khúc đó cho nhanh."""
         raw = self.raw()
-        if raw.shape[:2] != self.size:
+        h, w = raw.shape[:2]
+        if (h * self.zoom, w * self.zoom) != self.size:
             return self.screenshot()
         y0, y1 = part.start - 90, 1560
-        a, b = (round((y - TALL) * self.k) + len(raw) for y in (y0, y1))
-        piece = cv2.resize(cv2.cvtColor(raw[a:b], cv2.COLOR_RGBA2BGR), (round(self.size[1] / self.k), y1 - y0), interpolation=cv2.INTER_LINEAR)
+        k = self.k / self.zoom
+        a, b = (round((y - TALL) * k) + h for y in (y0, y1))
+        piece = cv2.resize(cv2.cvtColor(raw[a:b], cv2.COLOR_RGBA2BGR), (round(w / k), y1 - y0), interpolation=cv2.INTER_LINEAR)
         img = img.copy()
         img[y0:y1] = piece[:, self.wide:self.wide + WIDE]
         return img
@@ -314,17 +326,34 @@ def model(hands, name):
     return run
 
 
-reader, now = None, None   # máy đọc chữ nạp một lần dùng mãi; điện thoại đang được bấm
+def quickest(hands, ocr):
+    """Chọn số luồng đọc chữ nhanh nhất trên máy này: máy có nhân nhanh lẫn nhân chậm mà chia việc cho cả nhân chậm thì phải đứng chờ nó."""
+    line, took = np.zeros((48, 192, 3), np.uint8), {}
+    for count in (4, 2):
+        hands.threads(count)
+        for _ in range(5):   # lượt đầu còn nạp mô hình, nên lấy lượt nhanh nhất
+            begin = time.perf_counter()
+            ocr.read([line])
+            took[count] = min(took.get(count, 99), time.perf_counter() - begin)
+    best = min(took, key=took.get)
+    hands.threads(best)
+    return best, took[best]
+
+
+reader, now, speed = None, None, ""   # máy đọc chữ nạp một lần dùng mãi; điện thoại đang được bấm; máy này đọc chữ nhanh chừng nào
 
 
 def run(hands, name, values):
     """Chạy tool tên name tới khi xong. values là các ô cài đặt, viết kiểu JSON. App lo để mỗi lúc chỉ một tool chạy."""
-    global reader, now
-    now = phone = Phone(hands, fold=name != "Tìm cổ vật", live=name == "Câu cá")   # màn cổ vật thì tool tự tìm chữ, khỏi ghép
+    global reader, now, speed
+    now = phone = Phone(hands, fold=name != "Tìm cổ vật", live=True)   # màn cổ vật thì tool tự tìm chữ, khỏi ghép
     try:
         if phone.front() != GAME:
             phone.open(GAME)
-        reader = reader or Reader(Ocr(model(hands, "det"), model(hands, "rec"), hands.letters().splitlines()))
+        if not reader:
+            ocr = Ocr(model(hands, "det"), model(hands, "rec"), hands.letters().splitlines())
+            count, took = quickest(hands, ocr)
+            reader, speed = Reader(ocr), f"đọc một dòng chữ mất {1000 * took:.0f} mili giây, dùng {count} luồng"
         phone.job = job = next(t for t in TOOLS if t.name == name).make(phone, reader, hands.say, json.loads(values))
         if getattr(job, "escape", None):
             job.escape.whole, job.escape.seat = phone.whole, phone.long.seat
@@ -332,6 +361,7 @@ def run(hands, name, values):
             hands.say("Đã dừng.")
         else:
             job.run()
+            hands.say(f"Tốc độ của máy: nhìn màn hình mất {1000 * phone.looking / max(1, phone.looks):.0f} mili giây một lần, {speed}.")
             hands.done(job.summary())
     except Exception as e:
         hands.say(f"Lỗi: {e}")

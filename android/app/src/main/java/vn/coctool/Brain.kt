@@ -20,16 +20,20 @@ object Brain {
     private val env by lazy { OrtEnvironment.getEnvironment() }
     private val models = HashMap<String, OrtSession>()
     private var phone: PyObject? = null
+    private var threads = 4   // đọc chữ bằng mấy luồng, coc/phone.py đo thử rồi chọn
     private var ready = false
 
     private fun model(c: Context, name: String) = models.getOrPut(name) {
         env.createSession(c.assets.open("$name.onnx").use { it.readBytes() }, OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(4)
+            setIntraOpNumThreads(threads)
             // Ảnh đưa vào mỗi lần một cỡ: để nó tự giữ bộ nhớ lại thì phình mãi, điện thoại thiếu RAM sẽ tắt app.
             setCPUArenaAllocator(false)
             setMemoryPatternOptimization(false)
         })
     }
+
+    /** Đổi số luồng: các mô hình nạp lại ở lần đọc tới. */
+    fun threads(count: Int) { if (count != threads) { threads = count; models.values.forEach(OrtSession::close); models.clear() } }
 
     fun letters(c: Context) = model(c, "rec").metadata.customMetadata.getValue("character")
 

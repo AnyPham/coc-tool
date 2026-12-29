@@ -13,8 +13,8 @@ android {
         applicationId = "vn.coctool"
         minSdk = 30   // từ Android 11 dịch vụ Trợ năng mới chụp được màn hình
         targetSdk = 35   // thấp hơn Android đang dùng quá 2 bậc thì Play Protect cảnh báo lúc cài
-        versionCode = 15   // chỉ tăng khi phần Kotlin đổi, và phải bằng số bản mới nhất trong coc/cac-ban.json; phần Python thì có bản vá
-        versionName = "1.5"
+        versionCode = 16   // chỉ tăng khi phần Kotlin đổi, và phải bằng số bản mới nhất trong coc/cac-ban.json; phần Python thì có bản vá
+        versionName = "1.6"
         buildConfigField("String", "GAME", "\"$game\"")
         buildConfigField("String", "VA", "\"$va\"")
         manifestPlaceholders["game"] = game

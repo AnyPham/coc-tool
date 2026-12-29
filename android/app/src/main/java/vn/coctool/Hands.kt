@@ -25,11 +25,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 const val GAME = BuildConfig.GAME
 
-/** Một ảnh màn hình RGBA, mỗi hàng dài stride byte. */
-class Shot(@JvmField val data: ByteArray, @JvmField val wide: Int, @JvmField val tall: Int, @JvmField val stride: Int) {
+/** Một ảnh màn hình RGBA, mỗi hàng dài stride byte. Ảnh có khi đã thu nhỏ: screen là bề ngang thật của màn hình. */
+class Shot(@JvmField val data: ByteArray, @JvmField val wide: Int, @JvmField val tall: Int, @JvmField val stride: Int, @JvmField val screen: Int = wide) {
+    /** Tô đen chỗ r của màn hình. */
     fun black(r: Rect) {
-        for (y in r.top.coerceAtLeast(0) until r.bottom.coerceAtMost(tall))
-            data.fill(0, y * stride + 4 * r.left.coerceIn(0, wide), y * stride + 4 * r.right.coerceIn(0, wide))
+        val (x0, x1) = listOf(r.left * wide / screen, (r.right * wide + screen - 1) / screen).map { it.coerceIn(0, wide) }
+        for (y in (r.top * wide / screen).coerceAtLeast(0) until ((r.bottom * wide + screen - 1) / screen).coerceAtMost(tall))
+            data.fill(0, y * stride + 4 * x0, y * stride + 4 * x1)
     }
 }
 
@@ -76,9 +78,10 @@ class Hands : AccessibilityService() {
     private val due = listOf(0L to AtomicBoolean(), 700L to AtomicBoolean())
 
     // ---- mắt ----
-    /** live: lấy từ luồng quay màn hình cho nhanh, có khi câu cá. Không chụp được thì trả về null. */
+    /** live: lấy từ luồng quay màn hình cho nhanh, không có thì chụp. Không chụp được thì trả về null. */
     fun shot(live: Boolean): Shot? {
         Run.beat()
+        if (Eye.cut) { Eye.cut = false; say("Máy vừa ngắt quay màn hình nên tool nhìn chậm lại. Muốn nhanh như cũ thì bấm Dừng rồi Bắt đầu.") }
         val s = (if (live) Eye.frame() else null) ?: capture() ?: return null
         s.black(bar.place)   // thanh nổi của app không phải hình trong game
         return s
@@ -197,4 +200,5 @@ class Hands : AccessibilityService() {
     // ---- đọc chữ ----
     fun think(name: String, data: ByteArray, shape: LongArray) = Brain.think(this, name, data, shape)
     fun letters() = Brain.letters(this)
+    fun threads(count: Int) = Brain.threads(count)
 }

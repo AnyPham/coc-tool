@@ -6,11 +6,11 @@ import numpy as np
 import pytest
 
 import ho_gia
-from coc import climb, fish
+from coc import climb, fish, learn
 from coc.vision import Reader
 from ho_gia import READ, Clock, Lake, real
 
-HURT = ("mất cá", "trượt", "thoát", "thoát nhầm", "bấm vào bảng mua", "chạm mặt nước")   # những chuyện không được xảy ra
+HURT = ("mất cá", "trượt", "thoát", "thoát nhầm", "bấm vào bảng mua", "chạm mặt nước", "xả mồi")   # những chuyện không được xảy ra
 
 
 @pytest.fixture(scope="module")
@@ -101,6 +101,7 @@ def test_doc_ket_qua(reader, name):
 
 def test_khong_phai_man_ket_qua(reader):
     f = fish.Fisher(None, reader)
+    assert f.read(real("qua-khac")) == READ["qua-khac"]
     assert [f.read(img)[3] for img in (ho_gia.shop(), real("ai-thang"), real("may-khac"))] == ["", "", ""]
 
 
@@ -111,9 +112,9 @@ def test_cau_het_can(play):
     assert log[-2] == "Dừng: hết cần câu." and clean(lake)
     assert f.done == 8 and f.lost == 0 and f.misses == 0 and f.hits == lake.tally["trúng"]
     pages = [READ[p] for _, p in lake.catch]
-    assert f.catch["quà"] == sum(p[1] is None for p in pages)
+    assert f.catch[fish.BAIT] == f.baited == f.bags == sum(p[0] == fish.BAIT for p in pages) > 0
     assert {k: n for k, n in f.records.items() if k} == {k: n for k in ("đội", "cá nhân", "máy chủ") if (n := sum(p[2] == k for p in pages))}
-    assert f.best[0] == max(p[1] or 0 for p in pages)
+    assert f.best[0] == max(p[1] for p in pages if p[0] != fish.BAIT)
 
 
 @pytest.mark.parametrize("kind", ["tím", "vàng", "đỏ"])
@@ -176,7 +177,70 @@ def test_giu_lai_va_so_lan(play):
     lake, _, log = play(dict(keep=3), rods=6, mix={"xanh": 1})
     assert lake.rods == 3 and "giữ lại" in log[-2]
     lake, f, _ = play(dict(casts=2), rods=9, mix={"quà": 1})
-    assert lake.rods == 7 and f.catch == {"quà": 2}
+    assert lake.rods == 7 and f.catch == {fish.BAIT: 2}
+
+
+# ---- bịch mồi ----
+def test_dem_bich_moi(reader):
+    f = fish.Fisher(None, reader)
+    assert [f.shelf(real(n)) for n in ("ranh", "ranh-ho-xanh", "ranh-x5", "ranh-cham-do")] == [3, 1, 0, 0]
+    assert f.shelf(real("ranh-loi-nhac")) is None   # lời nhắc đè lên thì chưa biết, đừng tưởng là hết
+    numbers = [*range(1, 25), 48, 99, 100, 137]
+    got = [f.shelf(ho_gia.idle(9, 1, bags=n)) for n in numbers]
+    assert all(g in (n, None) for g, n in zip(got, numbers)) and got.count(None) <= 3, got
+
+
+def test_cau_duoc_bich_moi_thi_bao_chu_khong_xa(play):
+    """29/12: "tuyệt đối là không được xả mồi khi chưa cho phép", chỉ báo cho người chơi biết đang có bao nhiêu bịch."""
+    lake, f, log = play(rods=9, bags=2, seed=2, mix={"quà": 1, "xanh": 2})
+    new = sum(page == "qua" for _, page in lake.catch)
+    assert new and lake.bags == f.bags == 2 + new and f.baited == new and lake.rods == 0 and clean(lake), log
+    told = [line for line in log if line.startswith("Bạn đang có")]
+    assert [int(line.split()[3]) for line in told] == [*range(2, 3 + new)] and all("Tool không tự xả" in line for line in told)
+    assert sum("CÂU ĐƯỢC 1 BỊCH MỒI" in line for line in log) == new and any("kg" in line and "bịch mồi" in line for line in log)
+    assert f"Bịch mồi: câu được {new}, đang có {2 + new}, tool không xả bịch nào." in log[-1]
+
+
+def test_ban_tu_xa_moi_thi_tool_dem_lai(play, clock, reader):
+    lake, log = Lake(clock, rods=6, bags=5, mix={"xanh": 1}), []
+    f = fish.Fisher(lake, reader, log.append)
+    note = f.note
+    f.note = lambda *a: (note(*a), f.done == 2 and setattr(lake, "bags", 1))
+    f.run()
+    assert f.bags == 1 and sum(line.startswith("Bạn đang có") for line in log) == 1 and "có 1 bịch mồi" in log[-3], log
+
+
+@pytest.mark.parametrize("lasts", [20, 90])
+def test_ban_dang_mo_bang_moi_thi_tool_dung_cho(play, clock, reader, lasts):
+    """Người chơi tự bấm vào ô mồi lúc tool đang câu: để yên cho họ xả. Bỏ quên đó hơn một phút thì đóng lại rồi câu tiếp."""
+    lake, log = Lake(clock, rods=4, bags=3, mix={"xanh": 1}), []
+    f = fish.Fisher(lake, reader, log.append)
+    settle = lake.over
+    lake.over = lambda: (settle(), lake.phase == "rảnh" and len(lake.casts) == 2 and not lake.tally["mở"] and (lake.tally.update(["mở"]), lake.go("bảng mồi", lasts)))
+    f.run()
+    assert lake.tally["mở"] == 1 and log.count("Bạn đang mở bảng mồi câu, tool đứng chờ bạn làm xong.") == 1, log
+    assert lake.tally["đóng bảng mồi"] == (lasts > 60) and lake.rods == 0 and f.done == 4 and clean(lake), (lake.tally, log)
+
+
+def test_khong_bao_gio_bam_trung_o_bich_moi(clock):
+    lake = Lake(clock, bags=3)
+    f = fish.Fisher(lake, None, print)
+    for name in ("ranh", "ranh-ho-xanh", "qua"):   # "qua": hồ đang bị bảng khác làm tối
+        f.img = real(name)
+        for at in ((804, 1230), (745, 1290), (870, 1160)):
+            f.go(at)
+    assert not lake.queue
+    f.img = real("moc")   # bảng phần thưởng thì chỗ đó là nút Nhận
+    f.go((853, 1230))
+    assert len(lake.queue) == 1
+
+
+@pytest.mark.parametrize("text", ["Thả Mồi Câu Độc Quyền Của Felicia", "Xả mồi cho cả đội?", "Dùng 1 mồi câu"])
+def test_bang_hoi_xa_moi_thi_chi_duoc_thoat_ra(text):
+    img = ho_gia.shop()   # nút xanh ở giữa bảng
+    words = [fish.Word(text, 450, 560), fish.Word("Xác Nhận", 450, 1010), fish.Word("Hủy", 450, 1120)]
+    assert learn.go_on(img, words) is None and "nút xanh đi tiếp" not in learn.ways(img, words) and "nút Hủy" in learn.ways(img, words)
+    assert learn.go_on(img, words[1:]) is words[1]   # bảng không nhắc tới mồi thì vẫn bấm như thường
 
 
 def test_nhan_qua_moc(play):

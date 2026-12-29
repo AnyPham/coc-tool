@@ -35,6 +35,11 @@ def test_danh_sach_cac_ban():
     assert all_[0]["app"] <= code <= all_[0]["so"]   # app vừa dựng phải chạy được bản mới nhất, và không mang số lớn hơn bản đó
 
 
+def test_trang_tai_ghi_dung_so_ban_dang_co():
+    new = gom.versions()[0]
+    assert (gom.ROOT / "README.md").read_text("utf-8").count(f"**Đang là bản {new['so']}, ngày {new['ngay']}.**") == 2
+
+
 def test_trong_app_co_du_tep_va_khong_lot_tri_nho_cua_may_nay(box, zipped):
     kept = gom.blobs()
     assert {"coc/phone.py", "coc/cac-ban.json", "coc/tools.py", "doi-hinh/da-hoc.json"} <= {*zipped} and not any(n.endswith("kinh-nghiem.json") for n in zipped)

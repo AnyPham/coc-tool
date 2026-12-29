@@ -19,7 +19,7 @@ MIX = {"xanh": 45, "quà": 12, "tím": 30, "vàng": 11, "đỏ": 2}
 PAGES = {"xanh": [("xanh", ""), ("nhan-ngay", ""), ("ky-luc-doi", "đội")], "quà": [("qua", "")], "tím": [("ky-luc-ca-nhan", "cá nhân")],
          "vàng": [("vang", ""), ("ky-luc-may-chu", "máy chủ")], "đỏ": [("do", "máy chủ")]}
 READ = {"xanh": ("", 0.12, "", "xanh"), "nhan-ngay": ("", 1.25, "", "xanh"), "ky-luc-doi": ("Cá Rô Phi", 8.62, "đội", "xanh"),
-        "qua": ("", None, "", "xanh"), "ky-luc-ca-nhan": ("Cá Thù Lù", 0.25, "cá nhân", "tím"), "vang": ("Cá Mập Voi", 9111.32, "", "vàng"),
+        "qua": ("bịch mồi", 1, "", "xanh"), "qua-khac": ("", None, "", "xanh"), "ky-luc-ca-nhan": ("Cá Thù Lù", 0.25, "cá nhân", "tím"), "vang": ("Cá Mập Voi", 9111.32, "", "vàng"),
         "ky-luc-may-chu": ("Cá Ngừ Xanh", 672.75, "máy chủ", "vàng"), "do": ("Cá Ngừ Xanh", 672.75, "máy chủ", "đỏ")}
 
 
@@ -30,6 +30,10 @@ def real(name):
         hsv = cv2.cvtColor(real("ky-luc-may-chu"), cv2.COLOR_BGR2HSV)
         hsv[..., 0][(hsv[..., 0] > 12) & (hsv[..., 0] < 34) & (hsv[..., 1] > 170)] = 2
         return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    if name == "qua-khac":   # quà không phải bịch mồi: xóa hình bịch mồi đi
+        img = real("qua").copy()
+        img[810:935, 385:515] = img[800, 450]
+        return img
     if name == "pinball-khong-su-kien":
         img = real("pinball").copy()
         img[560:780, 700:900] = (200, 150, 110)
@@ -45,9 +49,15 @@ def digit(row, col):
 
 
 @lru_cache(maxsize=4)
-def idle(rods, times, gift=False):
-    """Màn câu cá lúc rảnh với số cần và hệ số nhân tùy ý, ghép từ nét chữ thật."""
+def idle(rods, times, gift=False, bags=0):
+    """Màn câu cá lúc rảnh với số cần, hệ số nhân và số bịch mồi tùy ý, ghép từ nét chữ thật."""
     img = real("ranh").copy()
+    if bags:
+        count = cv2.resize(np.hstack([digit(0, int(c)) for c in str(bags)]), None, fx=0.85, fy=0.85, interpolation=cv2.INTER_AREA)
+        img[1256:1290, 752:860] = img[1288, 770]
+        img[1271 - len(count) // 2:, 804 - count.shape[1] // 2:][:len(count), :count.shape[1]] = count
+    else:   # hết mồi thì game giấu luôn cái ô
+        img[1140:1310, 715:900] = real("ranh-x5")[1140:1310, 715:900]
     strip = img[fish.RODS[0], 340:560]
     icon, tail, slate, fill = strip[:, 30:86].copy(), strip[:, 151:184].copy(), strip[:, 215:216].copy(), strip[:, 146:147].copy()
     dot = fill.copy()
@@ -93,12 +103,12 @@ def pulling(x, lo, hi):
     return img
 
 
-def shop():
+def shop(title="Khong du can cau", button="Mua 99k"):
     """Bảng lạ có nút mua: chưa thấy ngoài đời, dựng để chắc là tool không bấm vào."""
     img = (real("ranh") * 0.12).astype(np.uint8)
     img[420:1180, 70:830] = (90, 60, 70)
     img[960:1060, 300:600] = (60, 200, 80)
-    for text, at in (("Khong du can cau", (190, 560)), ("Mua 99k", (350, 1025))):
+    for text, at in ((title, (190, 560)), (button, (350, 1025))):
         cv2.putText(img, text, at, cv2.FONT_HERSHEY_DUPLEX, 1.7, (255, 255, 255), 3)
     return img
 
@@ -141,14 +151,14 @@ class View:
 class Lake:
     def __init__(self, clock, seed=1, rods=10, times=1, phase="rảnh", drawn=True, mix=MIX, lag=(0.045, 0.01), spike=0.0,
                  long=0.4, frame=0.018, age=0.009, speed=296, deaf=0.0, gift_every=0, empty="im", errors=(), tile=True, brief=2.0, stall=(),
-                 gift=False, remind=False, dull=False, early=0, label=False):
+                 gift=False, remind=False, dull=False, early=0, label=False, bags=0):
         self.c, self.rng, self.drawn, self.mix = clock, random.Random(seed), drawn, mix
         self.rods, self.times, self.steps = rods, times, STEPS
         self.lag, self.spike, self.long, self.frame, self.age, self.speed = lag, spike, long, frame, age, speed
         self.deaf, self.gift_every, self.empty, self.errors, self.tile = deaf, gift_every, empty, set(errors), tile
         self.brief, self.stall = brief, stall   # bảng cá nhỏ hiện mấy giây rồi tự đóng; mạng đứng từ giây nào tới giây nào
         self.t, self.queue, self.shots, self.used = clock.t, [], 0, 0
-        self.gift, self.running = gift, True
+        self.gift, self.running, self.bags = gift, True, bags
         self.label = label             # lúc chờ cá vẫn hiện số cần, phòng khi bản game mới đổi như vậy
         self.early = clock.t + early   # tới lúc này sự kiện mới mở, trước đó ô sự kiện ghi "Lập Đội"
         self.remind, self.dull = remind, dull   # có lời nhắc nhận quà che hệ số nhân; không đủ cần cho hệ số nhân thì nút xám
@@ -241,13 +251,14 @@ class Lake:
             self.go("bay", 1)
         elif p == "bay":
             self.catch.append((self.kind, self.page))
+            self.bags += self.page == "qua"
             if self.gift_every and len(self.casts) % self.gift_every == 0:
                 self.gift = True
             self.go("kết quả", self.brief if self.page in ("xanh", "qua") else inf)
         elif p == "tắt bảng":
             self.go("nạp", 6)
         else:
-            self.go({"tan": "rảnh", "vào": "rảnh", "nạp": "chính", "kết quả": "tan"}[p], 0.25 if p == "kết quả" else inf)
+            self.go({"tan": "rảnh", "bảng mồi": "rảnh", "vào": "rảnh", "nạp": "chính", "kết quả": "tan"}[p], 0.25 if p == "kết quả" else inf)
 
     def hook(self):
         self.ticks = self.rng.randint(*ROUNDS[self.kind])
@@ -289,6 +300,9 @@ class Lake:
                 self.times = self.steps[(self.steps.index(self.times) + 1) % len(self.steps)]
             elif near(fish.GIFT):
                 self.go("mốc")
+            elif self.bags and 737 < x < 875 and 1155 < y < 1297:
+                self.tally["xả mồi"] += 1
+                self.bags -= 1
             elif near(fish.CLOSE):
                 self.tally["thoát"] += 1
                 self.go("pinball")
@@ -314,6 +328,9 @@ class Lake:
                 self.end = max(self.t, self.limit)
         elif p == "kết quả" and self.t - self.at > 0.6:
             self.go("tan", 0.25)
+        elif p == "bảng mồi":   # người chơi đang mở, tool mà bấm vào là phá họ
+            self.tally["xả mồi" if 300 < x < 600 and 960 < y < 1060 else "đóng bảng mồi"] += 1
+            self.go("rảnh")
         elif p == "mốc":
             if self.gift and 1310 < y < 1460:
                 self.gift = False
@@ -351,7 +368,7 @@ class Lake:
     def draw(self):
         p, since = self.phase, self.t - self.at
         if p in ("rảnh", "tan"):
-            img = idle(self.rods, self.times, self.gift)
+            img = idle(self.rods, self.times, self.gift, self.bags)
             if self.gift and self.remind:
                 img = img.copy()
                 img[1150:1300, 400:900] = real("ranh-loi-nhac")[1150:1300, 400:900]
@@ -375,8 +392,8 @@ class Lake:
                     img[380:1150, 240:660] = img[1200:1201, 20:21]
                 return img
             return real(self.page)
-        if p == "bảng":
-            return shop()
+        if p in ("bảng", "bảng mồi"):
+            return shop() if p == "bảng" else shop("Xa moi cau", "Xac nhan")
         if p in ("tắt", "nạp", "vào"):
             return np.full((1600, 900, 3), (210, 160, 120), np.uint8)
         if p == "pinball" and self.t < self.early:
@@ -412,6 +429,7 @@ def eyes_off(monkeypatch):
     monkeypatch.setattr(fish, "cross", lambda v: False)
     monkeypatch.setattr(fish.Fisher, "titled", lambda self, v: True)
     monkeypatch.setattr(fish.Fisher, "count", lambda self, v: v.rods)
+    monkeypatch.setattr(fish.Fisher, "shelf", lambda self, v: 0)
     monkeypatch.setattr(fish.Fisher, "number", lambda self, v: v.rods if v.button == "xanh" else None)   # đang chờ cá thì không hiện số cần
     monkeypatch.setattr(fish.Fisher, "multiplier", lambda self, v: v.times)
     monkeypatch.setattr(fish.Fisher, "label", lambda self, v, box, text: False)

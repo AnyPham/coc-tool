@@ -1,7 +1,7 @@
 """Đưa bản vá lên cho app điện thoại: người dùng mở app là thấy bảng báo, bấm Cập nhật là xong, khỏi tải lại app.
 
 Làm sau khi đã ghi bản mới vào coc/cac-ban.json, ghi vào git và đẩy nhánh main:
-    .venv\\Scripts\\python -X utf8 android\\va.py           đưa lên nhánh va
+    .venv\\Scripts\\python -X utf8 android\\va.py           đưa lên GitHub, thẻ va
     .venv\\Scripts\\python -X utf8 android\\va.py thu-mục    chỉ ghi ra thư mục đó để thử (xem -Pva trong app/build.gradle.kts)
 
 App lấy từng tệp ở đúng lần ghi (commit) đó trên GitHub, tệp nào mã SHA-256 khác với tệp nó đang có thì mới tải.
@@ -34,16 +34,16 @@ def write(folder):
 
 
 def push(folder):
-    """Nhánh va mỗi lần là một tệp mới, không giữ bản cũ."""
+    """Thẻ (tag) va mỗi lần là một tệp mới, không giữ bản cũ. Không dùng nhánh, kẻo GitHub cứ gợi ý gộp nó vào main."""
     own = {k: git("config", k).decode().strip() for k in ("user.name", "user.email", "credential.https://github.com.username")}
     url = git("remote", "get-url", "origin").decode().strip()
     run = lambda *c: subprocess.run(["git", *c], cwd=folder, check=True)
-    run("init", "-q", "-b", "va")
+    run("init", "-q")
     for k, v in own.items():
         run("config", k, v)
     run("add", ".")
     run("commit", "-qm", f"Bản vá số {versions()[0]['so']}")
-    run("push", "-qf", url, "va")
+    run("push", "-qf", url, "HEAD:refs/tags/va")
 
 
 if __name__ == "__main__":

@@ -65,13 +65,16 @@ class Bar(private val home: Hands) {
         button.background = shape(if (run != null) Look.RED else Look.YELLOW, tall / 2f)
         text.text = if (run != null) Run.last else Run.result.ifEmpty { Run.wish(home) }
         val awake = if (run != null) at.flags or LayoutParams.FLAG_KEEP_SCREEN_ON else at.flags and LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
-        if (on && !shown) { at.flags = awake; shown = true; windows.addView(view, at) }
+        if (on && !shown) { at.flags = awake; shown = show(view, at) }
         else if (!on && shown) { shown = false; place = Rect(); windows.removeView(view) }
         else if (on && awake != at.flags) { at.flags = awake; windows.updateViewLayout(view, at) }
         val told = on && run == null && Run.unread
-        if (told && end == null) end = result().also { windows.addView(it, middle) }
+        if (told && end == null) end = result().takeIf { show(it, middle) }
         else if (!told) end = end?.let { windows.removeView(it); null }
     }.let { }
+
+    /** Android vừa ngắt rồi nối lại dịch vụ thì có lúc nó không cho hiện gì: lần sau thử lại, đừng để sập cả app. */
+    private fun show(v: View, how: LayoutParams) = runCatching { windows.addView(v, how) }.isSuccess
 
     /** Tool vừa dừng: chốt kết quả ngay trên game, để đó tới khi người dùng xem. */
     private fun result() = home.card(

@@ -6,6 +6,8 @@ bấm lúc con trượt ở trong vùng vàng, mỗi lần trúng thì vùng và
 Bấm trượt bị trừ 2 giây, hết 30 giây là mất cá.
 Một lần câu tốn số cần bằng hệ số nhân, và xu bạc cũng nhân lên đúng chừng đó. Xếp hạng thì tính theo con nặng nhất nên không nhân.
 Cá nhỏ thì bảng kết quả tự đóng, có kỷ lục thì chờ mình chạm.
+Thỉnh thoảng câu được bịch mồi, nó nằm ở ô bên phải hồ. Xả một bịch thì cả đội may mắn hơn trong 10 phút, nên lúc nào xả là việc của người chơi:
+tool chỉ đếm rồi báo, tuyệt đối không bấm vào ô đó.
 """
 import difflib
 import re
@@ -18,12 +20,14 @@ import numpy as np
 from .ban import HERE, keys
 from .climb import CLOSE, GAME, SIZE, away, system_notice
 from .device import spread
-from .engine import Stop, green_button
-from .learn import GO_ON, Escape, cross, glow
+from .engine import Stop
+from .learn import Escape, about_bait, cross, glow, go_on
 from .vision import Word, find, picture, plain
 
 TITLE = "Câu Cá|Fishing"
 TILES = [picture(HERE / "doi-hinh" / f"o-cau-ca-{n}.png") for n in (1, 2)]   # hình con cá trên ô sự kiện, mỗi hồ một hình
+BAG, SHELF = picture(HERE / "doi-hinh" / "bich-moi.png"), (slice(1140, 1310), slice(715, 900))   # bịch mồi; ô để nó, tuyệt đối không bấm vào đây
+BAIT = "bịch mồi"
 CAST, TIMES, GIFT = (452, 1315), (611, 1239), (804, 1375)   # nút tròn, hệ số nhân, ô Phần thưởng
 RODS, BUBBLE = (slice(1413, 1465), slice(340, 530)), (slice(1212, 1264), slice(574, 650))   # chỗ ghi số cần, hệ số nhân
 BAR = slice(1040, 1091)                   # mấy hàng có thanh kéo cá
@@ -100,6 +104,11 @@ def has_gift(img):
     return share(img[1314:1338, 851:875], (0, 150, 150), (8, 255, 255)) > 0.5
 
 
+def bagged(area, size=1.0):
+    """Trong khúc ảnh này có hình bịch mồi. Đo trên hình thật: có thì khớp từ 0,8 trở lên, không có thì cao nhất 0,43."""
+    return cv2.minMaxLoc(cv2.matchTemplate(area, cv2.resize(BAG, None, fx=size, fy=size), cv2.TM_CCOEFF_NORMED))[1] > 0.62
+
+
 def speed(path):
     """Vận tốc con trượt. 0 nếu chưa rõ, vừa dội lại ở đầu thanh, hoặc đang đứng yên."""
     near = [p for p in path if path[-1][0] - p[0] < 0.13]
@@ -141,6 +150,8 @@ class Fisher:
         self.calls, self.lags, self.hits, self.misses = [], [], 0, 0   # lệnh bấm chạy mất bao lâu, bấm xong bao lâu thì thấy trúng
         self.done, self.lost, self.lost_row = 0, 0, 0
         self.catch, self.records, self.best = Counter(), Counter(), (0, "")
+        self.bags, self.baited, self.img = 0, 0, None   # đang có mấy bịch mồi, đã câu được mấy bịch; ảnh vừa nhìn
+        self.asked = False   # đã xem bảng lạ đang mở có phải bảng mồi câu không
 
     # ---- chạy ----
     def stop(self):
@@ -157,6 +168,8 @@ class Fisher:
             time.sleep(min(left, 0.1))
 
     def go(self, at):
+        if SHELF[0].start < at[1] < SHELF[0].stop and SHELF[1].start < at[0] and self.img is not None and bagged(self.img[SHELF]):
+            return self.wait(0.5)   # trúng ô bịch mồi: chưa được người chơi cho phép thì không bao giờ bấm
         self.device.tap(*at)
         self.wait(0.5)
         self.acted = time.perf_counter()
@@ -184,11 +197,12 @@ class Fisher:
 
     def step(self, img):
         now, state = time.perf_counter(), button(img) if img.shape[:2] == SIZE else None
+        self.img = img if img.shape[:2] == SIZE else None
         if state != self.state:
             self.state, self.since = state, now
         if not state:
             return self.other(img)
-        self.shut, self.x_since, self.starting = 0, None, 0
+        self.shut, self.x_since, self.starting, self.asked = 0, None, 0, False
         self.escape.home()
         if state == "xanh":
             self.dull = 0
@@ -254,6 +268,7 @@ class Fisher:
             return
         if self.open:
             self.settle()
+        self.stock(img)
         self.gifts = 0
         if self.claim and has_gift(img) and self.done >= self.gift_at:
             self.gift_at = self.done + 10   # mở ra mà không có gì để nhận thì 10 lần câu nữa mới ngó lại
@@ -314,6 +329,32 @@ class Fisher:
             return False
         self.log("Lời nhắc nhận quà che mất hệ số nhân, tool nhận quà cho nó tắt.")
         self.claim, self.gift_at = True, 0
+        return True
+
+    def stock(self, img):
+        """Đếm bịch mồi, có thêm thì báo. Chỉ đếm: xả lúc nào, xả bao nhiêu là việc của người chơi."""
+        got = self.shelf(img)
+        if got in (None, self.bags) or self.shelf(self.device.screenshot()) != got:   # nhìn hai lần giống nhau mới tin
+            return
+        more, self.bags = got > self.bags, got
+        if more:
+            self.log(f"Bạn đang có {got} bịch mồi, ở ô bịch đỏ bên phải hồ. Tool không tự xả, muốn xả bao nhiêu thì bạn tự bấm.")
+
+    def shelf(self, img):
+        """Số ghi ở ô bịch mồi: 0 nếu không có ô đó, None nếu bị che hoặc đọc chưa chắc."""
+        if bagged(img[SHELF]):
+            return self.number(img[1248:1294, 745:865])
+        return None if share(img[SHELF], (0, 0, 235), (180, 30, 255)) > 0.2 else 0   # lời nhắc nhận quà nằm đè lên
+
+    def player(self, img):
+        """Người chơi đang mở bảng mồi câu: để yên cho họ xả, quá một phút thì coi như bỏ quên ở đó. True là vừa chờ."""
+        first, self.asked, end = not self.asked, True, time.perf_counter() + 60
+        if not first or not about_bait(self.reader.read(img)):
+            return False
+        self.log("Bạn đang mở bảng mồi câu, tool đứng chờ bạn làm xong.")
+        while time.perf_counter() < end and not button(self.device.screenshot()):
+            self.wait(1)
+        self.seen = self.acted = time.perf_counter()
         return True
 
     def arrived(self, img):
@@ -479,19 +520,23 @@ class Fisher:
                 return
         if self.open and color:
             self.note(name, kg, kind, color)
+        if not color and self.player(img):
+            return
         self.shut += 1
         if not color and system_notice(self, img):
             return
         if self.shut % 5:
             return self.go(CALM if color else ASIDE)
-        word = green_button(img, self.reader.read(img), GO_ON)   # chạm không đóng được: tìm nút xanh như Nhận Ngay
+        word = go_on(img, self.reader.read(img))   # chạm không đóng được: tìm nút xanh như Nhận Ngay
         self.go((int(word.x), int(word.y)) if word else CLOSE)
 
     def read(self, img):
-        """(tên, cân nặng, kỷ lục, độ hiếm). Độ hiếm "" là không phải màn kết quả, kỷ lục None là chưa đọc ra."""
+        """(tên, cân nặng, kỷ lục, độ hiếm). Độ hiếm "" là không phải màn kết quả, kỷ lục None là chưa đọc ra. Bịch mồi thì thay cân nặng bằng mấy bịch."""
         hue, sat, light = np.median(cv2.cvtColor(img[640:760, 20:90], cv2.COLOR_BGR2HSV).reshape(-1, 3), axis=0)
         if light < 150 or sat < 120:   # nền tối: cá xanh không phá kỷ lục, hoặc quà. Nền nhạt: bảng khác
             reward = self.label(img, (90, 200, 820, 290), "Phần Thưởng|Rewards")
+            if reward and bagged(img[790:950, 360:540], 1.15):
+                return BAIT, self.number(cv2.resize(img[934:1018, 370:530], None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)), "", "xanh"
             return "", self.weight(img[915:978, 232:652]), "", "xanh" if reward else ""
         color = "đỏ" if hue < 12 or hue > 168 else "vàng" if hue < 40 else "xanh" if hue < 125 else "tím"
         head = self.line(img, 200, 253, 700, 307)
@@ -512,12 +557,15 @@ class Fisher:
         return float(f"{m[1]}.{m[2]}") if m else None
 
     def note(self, name, kg, kind, color):
-        gift = not name and kg is None
+        gift = name == BAIT or not name and kg is None
         self.open, self.rescued = False, 0
         self.escape.well()
         self.done, self.lost_row = self.done + 1, 0
-        self.catch["quà" if gift else color] += 1
-        left = "" if self.rods is None else f", còn {self.rods} cần"
+        self.catch[name if name == BAIT else "quà" if gift else color] += 1
+        left = ("" if self.rods is None else f", còn {self.rods} cần") + (f", có {self.bags} bịch mồi" if self.bags and name != BAIT else "")
+        if name == BAIT:
+            self.baited += kg or 1
+            return self.log(f"Lần {self.done}: CÂU ĐƯỢC {kg or 1} BỊCH MỒI{left}.")
         if gift:
             return self.log(f"Lần {self.done}: được quà{left}.")
         text = f"{name or 'cá'} {kg:.2f} kg".replace(".", ",") if kg else f"{name or 'cá'} (không đọc được cân nặng)"
@@ -526,9 +574,10 @@ class Fisher:
         self.log(f"Lần {self.done}: {text}, {color}{left}." + (f" KỶ LỤC {kind.upper()} MỚI!" if kind else ""))
 
     def summary(self):
-        got = ", ".join(f"{n} {'lần được quà' if c == 'quà' else 'cá ' + c}" for c, n in self.catch.most_common())
+        got = ", ".join(f"{n} {'lần được ' + c if c in ('quà', BAIT) else 'cá ' + c}" for c, n in self.catch.most_common())
         new = ", ".join(f"{n} {kind}" for kind, n in self.records.most_common() if kind)
         return (f"Đã câu {self.done} lần" + (f": {got}" if got else "") + (f", mất {self.lost}" if self.lost else "") + "."
+                + (f" Bịch mồi: câu được {self.baited}, đang có {self.bags}, tool không xả bịch nào." if self.baited or self.bags else "")
                 + (f" Kỷ lục mới: {new}." if new else "") + (f" Nặng nhất: {self.best[1]}." if self.best[1] else "")
                 + (f" Canh vùng vàng trúng {self.hits}/{self.hits + self.misses}." if self.hits + self.misses else ""))
 
@@ -578,7 +627,7 @@ class Fisher:
         """Màn có nút X: chờ hiện đủ rồi mới đóng. Đúng là màn câu cá thì không đóng, X ở đó là thoát sự kiện."""
         self.x_since = self.x_since or now
         lasted = now - self.x_since
-        if lasted < (0.5 if self.gifts else 2.5):
+        if lasted < (0.5 if self.gifts else 2.5) or self.inside and not self.gifts and self.player(img):
             return None
         if self.titled(img):
             if self.number(img[RODS]) == 0:

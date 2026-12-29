@@ -39,6 +39,7 @@ class Reader:
             ocr = RapidOCR(intra_op_num_threads=3, inter_op_num_threads=1)   # dùng hết nhân cũng không nhanh hơn, chỉ nặng máy
             self.pad = True
         self.ocr = ocr
+        self.known = {}   # các ô đã đọc: màn hình đứng yên thì chữ trên nút vẫn y nguyên từng điểm ảnh, khỏi đọc lại
 
     pad = False
 
@@ -55,8 +56,14 @@ class Reader:
 
     def line(self, img):
         """Đọc thẳng một ô chỉ có một dòng chữ, khỏi dò chữ."""
-        result, _ = self.ocr(img, use_det=False, use_cls=False)
-        return (result[0][0], float(result[0][1])) if result else ("", 0.0)
+        key = img.shape, img.tobytes()
+        if (line := self.known.get(key)) is None:
+            result, _ = self.ocr(img, use_det=False, use_cls=False)
+            line = (result[0][0], float(result[0][1])) if result else ("", 0.0)
+            if len(self.known) > 300:
+                self.known.clear()
+            self.known[key] = line
+        return line
 
 
 def find(words, wanted, ratio=0.82):
