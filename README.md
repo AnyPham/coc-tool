@@ -19,7 +19,7 @@ Hai link trên luôn tải bản mới nhất. Mở tool lên là thấy số b�
 Máy cần Android 11 trở lên và đã cài game. Có đủ 4 tool như trên máy tính.
 
 1. Mở trang này bằng điện thoại, bấm [tải app](https://github.com/AnyPham/coc-tool/releases/latest/download/coc-tool.apk) (khoảng 105 MB). Trình duyệt hỏi tệp có thể gây hại thì bấm **Vẫn tải xuống**. Tải xong thì bấm vào tệp `coc-tool.apk`.
-2. Máy hỏi có cho cài từ nguồn này không thì gạt cho phép, rồi bấm **Cài đặt**. Google Play Protect cảnh báo thì bấm **Chi tiết khác**, chọn **Vẫn cài đặt**. Nó chặn hẳn, không có nút cài tiếp thì xem [ở dưới](#play-protect-chặn-không-cho-cài).
+2. Máy hỏi có cho cài từ nguồn này không thì gạt cho phép, rồi bấm **Cài đặt**. Máy Xiaomi đang có bản cũ thì gỡ app cũ trước. Google Play Protect cảnh báo thì bấm **Chi tiết khác**, chọn **Vẫn cài đặt**. Nó chặn hẳn, không có nút cài tiếp thì xem [ở dưới](#play-protect-chặn-không-cho-cài).
 3. Mở **COC Tool**, bấm **Bật quyền** rồi làm theo từng dòng trên màn hình. Chỉ làm một lần.
 4. Chọn tool, bấm **Bắt đầu**. Máy hỏi quay màn hình thì bấm **Bắt đầu ngay** (có máy ghi **Bắt đầu**), tool mới nhìn nhanh được như trên máy tính. Hình chỉ để tool nhìn, không lưu, không gửi đi đâu. App tự mở game và chơi.
 
@@ -97,7 +97,7 @@ Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, l�
 | Tool báo tài khoản vừa mở ở **máy khác** | Game chỉ cho chơi ở một nơi. Thoát game ở máy kia rồi bấm **Bắt đầu** |
 | Mở `chay.bat` mà cửa sổ đen đòi cài Python | Bạn tải nhầm bản mã nguồn. Tải lại bằng link ở đầu trang |
 | Máy chậm | Tắt bớt phần mềm khác. Máy 8 GB RAM chỉ nên mở một giả lập |
-| Điện thoại báo **gói có vẻ không hợp lệ** khi cài app | Tệp bị hỏng lúc tải, hay gặp khi máy đổi giữa Wi-Fi và 5G. Xóa tệp coc-tool vừa tải rồi tải lại bằng một mạng |
+| Điện thoại báo **gói có vẻ không hợp lệ** khi cài app | Hay gặp ở máy Xiaomi khi cài đè lên bản cũ. Gỡ app COC Tool cũ, mở lại tệp vừa tải để cài, rồi bật quyền như lần đầu. Vẫn bị thì xóa tệp đó, tải lại |
 | Tool dừng mà không rõ vì sao | Chọn lần chạy đó ở ô **Nhật ký**, xem mấy dòng cuối. Trên điện thoại thì vào **Lịch sử các lần chạy** |
 | Không biết mình dùng bản mới chưa | Số trên tiêu đề cửa sổ, hay ở cuối màn chính của app, phải trùng với số ở [trang tải](https://github.com/AnyPham/coc-tool/releases/latest) |
 
