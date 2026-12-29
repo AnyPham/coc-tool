@@ -51,6 +51,7 @@ class App(ctk.CTk):
         self.geometry(f"660x700+{self.winfo_screenwidth() // 2 if TRUNG else 60}+20")   # mở cả hai bản thì hai cửa sổ nằm cạnh nhau
         self.minsize(620, 540)
         self.logs, self.thread, self.runner, self.halt, self.reader = queue.Queue(), None, None, False, None
+        self.gui = threading.get_native_id()
         self.found = None   # LDPlayer vừa được tự chỉnh xong, chờ ghi lên ô chọn
         self.file, self.past = None, {}   # tệp nhật ký của lần này; các lần trước: {tên hiện trên ô chọn: tệp}
         self.grid_columnconfigure(1, weight=1)
@@ -145,18 +146,31 @@ class App(ctk.CTk):
             out[key] = int(text)
         return out | {key: bool(s.get()) for key, s in box.switches.items()}
 
-    def say(self, text, mode="a"):
-        text = f"{time.strftime('%H:%M')} {text}\n"
-        self.out.configure(state="normal")
-        self.out.insert("end", text)
-        self.out.see("end")
-        self.out.configure(state="disabled")
+    def note(self, text, mode="a"):
+        """Ghi một dòng vào nhật ký, từ luồng nào cũng được. Ghi ra tệp ngay: cửa sổ có đứng thì tệp vẫn đủ và đúng giờ."""
+        line = f"{time.strftime('%H:%M')} {text}\n"
         for path in filter(None, (LOG, self.file)):
             try:
                 with path.open(mode, encoding="utf-8") as f:
-                    f.write(text)
+                    f.write(line)
             except OSError:   # tệp đang bị chương trình khác giữ thì thôi
                 pass
+        self.logs.put(line)
+        ctypes.windll.user32.PostThreadMessageW(self.gui, 0, 0, 0)   # đánh thức: cửa sổ có lần ngủ quên 9 phút, chờ ai động vào mới vẽ tiếp
+
+    def draw(self):
+        lines = ""
+        while not self.logs.empty():
+            lines += self.logs.get()
+        if lines:
+            self.out.configure(state="normal")
+            self.out.insert("end", lines)
+            self.out.see("end")
+            self.out.configure(state="disabled")
+
+    def say(self, text, mode="a"):
+        self.note(text, mode)
+        self.draw()
 
     def look_back(self):
         """Bày các lần chạy trước lên ô chọn, mới nhất đứng đầu. Quá KEEP lần thì bỏ lần cũ nhất."""
@@ -221,21 +235,21 @@ class App(ctk.CTk):
     def work(self, tool, serial, values):
         try:
             if not TRUNG:   # MuMu thì không tự mở lại, vì vào lại game bản Trung là phải gõ mật khẩu
-                old, serial = serial, set_up_ld(serial, self.logs.put, lambda: self.halt)
+                old, serial = serial, set_up_ld(serial, self.note, lambda: self.halt)
                 fit = Device(serial).fit() if serial and serial != old else bool(serial)
                 if not self.halt and fit < 1:
-                    return self.logs.put(WAKING if fit < 0 else why_none([serial] if serial else []))
+                    return self.note(WAKING if fit < 0 else why_none([serial] if serial else []))
                 if serial != old:
                     self.found = serial
             if self.halt:
-                return self.logs.put("Đã dừng.")
+                return self.note("Đã dừng.")
             with only_one(serial):
                 self.reader = self.reader or Reader()
-                self.runner = tool.make(Device(serial), self.reader, self.logs.put, values)
+                self.runner = tool.make(Device(serial), self.reader, self.note, values)
                 if not self.halt:
                     self.runner.run()
         except Exception as e:
-            self.logs.put(f"Lỗi: {e}")
+            self.note(f"Lỗi: {e}")
 
     def stop(self):
         self.halt = True
@@ -243,8 +257,7 @@ class App(ctk.CTk):
             self.runner.stop()
 
     def poll(self):
-        while not self.logs.empty():
-            self.say(self.logs.get())
+        self.draw()
         if self.found:
             self.device.configure(values=[self.found])
             self.device.set(self.found)
@@ -259,8 +272,6 @@ class App(ctk.CTk):
         self.stop()
         if self.thread:   # chờ một chút cho tool chốt kết quả vào nhật ký
             self.thread.join(3)
-            while not self.logs.empty():
-                self.say(self.logs.get())
         self.destroy()
 
 

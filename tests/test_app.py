@@ -1,4 +1,5 @@
 """Cửa sổ chung: chọn từng tool, đọc ô cài đặt, chạy và dừng."""
+import ctypes
 import subprocess
 import sys
 import threading
@@ -110,6 +111,16 @@ def test_xem_lai_nhat_ky_cac_lan_truoc(window, monkeypatch):
     assert window.old.winfo_manager() and not window.out.winfo_manager() and window.old.get("1.0", "end").strip() == f"lần {app.KEEP + 2}"
     window.show(app.NOW)
     assert window.out.winfo_manager() and not window.old.winfo_manager() and "lần này đây" in window.out.get("1.0", "end")
+
+
+def test_cua_so_ngu_quen_thi_nhat_ky_van_du_va_danh_thuc_no(window):
+    """29/12: cửa sổ đứng 9 phút, tool vẫn chơi mà tệp nhật ký không có dòng nào, lúc cửa sổ tỉnh thì ghi dồn với giờ sai."""
+    window.update()
+    threading.Timer(0.3, window.note, ["dòng từ tool"]).start()
+    posted = 8
+    assert ctypes.windll.user32.MsgWaitForMultipleObjectsEx(0, None, 3000, posted, 0) == 0   # hết 3 giây không ai gọi thì trả về 258
+    assert "dòng từ tool" in app.LOG.read_text("utf-8") and "dòng từ tool" not in window.out.get("1.0", "end")
+    wait(window, lambda: "dòng từ tool" in window.out.get("1.0", "end"))
 
 
 def test_hai_cua_so_khong_cung_chay_mot_gia_lap(window, monkeypatch):
