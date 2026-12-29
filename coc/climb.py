@@ -26,6 +26,8 @@ CLOSE = (450, 1542)                   # nút X dưới đáy các bảng
 AUTO, HIDE = (834, 847), (450, 1519)   # nút A ở màn xếp đội (vàng là đang bật), nút Quay lại cho trận chạy ngầm
 DONE = (450, 1332)                    # nút Xác Nhận ở bảng kết quả tổng tiến công
 RESTART = (450, 1096)                 # nút ở bảng Thông Báo Hệ Thống
+BACK = (70, 1505)                     # mũi tên quay ra ở màn xếp đội
+OUT = {"màn chính": PINBALL, "bản đồ": CLOSE, "bản đồ vàng": CLOSE, "xếp": BACK, "thắng": NEXT, "thua": RETRY, "đánh": HIDE, "tổng xong": DONE}   # đường về màn Pinball
 LACK = 2        # đội hình trên tatariwiki.com mà mình thiếu quá 2 con thì bỏ qua
 FRESH = 0.07    # ở ải khó, đội trên trang chưa đánh thì 100 lần được chừng 7 lần qua (đo trên 54 trận)
 TIRED = 5       # đội thua chừng này trận ở một ải thì chỉ còn tin một nửa, 10 trận còn một phần năm
@@ -38,6 +40,8 @@ FOE = 66         # thanh máu của địch ở ô nhỏ dài chừng này đi�
 LONGEST = 240   # không trận nào dài tới chừng này giây
 STILL = 20      # đồng hồ của trận đứng yên chừng này giây là không còn đang đánh nữa
 IDLE = 600      # chừng này giây mà không đánh thêm được trận nào là tool đang chạy vòng vòng
+REST = 1800     # chạy song song mà đánh hoài không qua được ải thì nghỉ đánh chừng này giây, chỉ canh tổng tiến công
+RETRIES = 10    # nghỉ xong thì đánh thêm chừng này trận, vẫn không qua thì nghỉ tiếp
 
 
 def green(img, y1, y2, x1=540, x2=870):
@@ -52,10 +56,18 @@ def auto_on(img):
 
 
 def boss_health(img):
-    """Thanh máu cam trên đầu con trùm còn bao nhiêu phần, None nếu không thấy. Quái nhỏ thì thanh mỏng hơn."""
-    area = cv2.cvtColor(img[130:1000], cv2.COLOR_BGR2HSV)
-    _, _, bars, _ = cv2.connectedComponentsWithStats(cv2.inRange(area, (5, 150, 180), (18, 255, 255)))
-    found = [w for _, _, w, h, size in bars[1:].tolist() if 6 <= w <= 80 and 9 <= h <= 11 and size > 0.75 * w * h]
+    """Thanh máu cam trên đầu con trùm còn bao nhiêu phần, None nếu không thấy. Lá cây, tia lửa cũng màu cam nên phải có viền tối
+    chạy suốt phía trên và phía dưới, chỗ đã mất máu cũng tối. Quái nhỏ thì thanh mỏng và ngắn hơn."""
+    area, found = img[150:1000], []
+    bars = cv2.connectedComponentsWithStats(cv2.inRange(cv2.cvtColor(area, cv2.COLOR_BGR2HSV), (5, 150, 180), (18, 255, 255)))[2]
+    light = area.max(axis=2)
+    for x, y, w, h, size in bars[1:].tolist():
+        if 8 <= y < 830 and x + BAR <= 900 and 3 <= w <= 80 and (7 if w > 8 else 4) <= h <= 12 and size > 0.7 * w * h:
+            end, wide, gone = y + h, slice(x + 4, x + BAR - 4), light[y + 2:y + h - 2, x + w + 2:x + BAR - 2] < 75
+            rims = (light[y - 3:y], light[y - 8:y - 5]), (light[end:end + 3], light[end + 5:end + 10])   # viền và phần nền sát ngoài viền
+            if (all((rim[:, wide].min(0) < 0.6 * out[:, wide].max(0)).mean() > 0.8 for rim, out in rims)   # thanh thật từ 0,98; hình khác tới 0,5
+                    and (not gone.size or gone.mean() > 0.8)):
+                found.append(w)
     return min(1, max(found) / BAR) if found else None
 
 
@@ -152,6 +164,7 @@ class Climber:
         self.ticked, self.quick = 0, 0                    # lần cuối đồng hồ của trận nhích; mấy lần bấm nút X mà chưa về màn quen
         self.presses, self.odd = [], None                 # [(màn, chỗ, lúc)] vừa bấm; màn quen mà đang phải tìm lối khác để ra
         self.lively = time.time()                         # lần cuối đánh thêm được một trận
+        self.stuck, self.resting = None, 0                # ải đánh hoài không qua; nghỉ đánh tới lúc nào
 
     def stop(self):
         self.stopped = True
@@ -299,6 +312,8 @@ class Climber:
         return screen
 
     def step(self, img):
+        if time.time() < self.resting:
+            return self.watch(img)
         screen = self.known(img)
         if screen in ("thắng", "bản đồ", "màn chính"):
             self.hand.fresh = True   # màn xếp đội hình sắp mở ra, danh sách thẻ sẽ đứng ở đầu
@@ -332,6 +347,17 @@ class Climber:
             self.go(MAP if screen == "bản đồ" else HOME)
         else:
             self.unknown(img)
+
+    def watch(self, img):
+        """Không đánh ải, đứng ở màn Pinball canh tổng tiến công."""
+        screen = self.known(img)
+        if not screen:
+            return self.unknown(img)
+        if screen != "nhà":
+            return self.go(OUT[screen])
+        if not self.rally.turn(img):
+            self.wait(self.rally.CALM)
+        self.well()
 
     def overdue(self):
         return self.rally and time.time() - self.looked > AWAY
@@ -440,8 +466,10 @@ class Climber:
         return self.boss is not None and not (self.stage or "0").endswith("0")
 
     def short(self):
-        """Thua cách trận thắng chừng mấy giây. Hết giờ hay chạy ngầm thì đồng hồ không nói lên gì, phải tính theo máu của địch."""
-        return round(guess.WIN + 50 * self.boss) if self.timeout() or self.hidden() else self.left()
+        """Thua cách trận thắng chừng mấy giây: theo đồng hồ, hay theo máu trùm nếu máu cho thấy gần thắng hơn.
+        Hết giờ hay chạy ngầm thì đồng hồ không nói lên gì, chỉ tính theo máu của địch."""
+        near = self.left() if self.boss is None else round(guess.WIN + 50 * self.boss)
+        return near if self.timeout() or self.hidden() else min(near, self.left())
 
     def lose(self):
         left = self.left()
@@ -461,6 +489,7 @@ class Climber:
             self.log(f"   Thú đã từ cấp {old} lên {level}: quên các trận thua cũ ở ải {stage}, đánh lại từ đội của link.")
             for key in ("thua", "còn"):
                 book.pop(key, None)
+            self.stuck = None
         book["cấp"] = level
         save(LEARNED, self.learned)
 
@@ -484,8 +513,12 @@ class Climber:
             self.compare(img)
         if self.turn < 2 and self.learned.get(stage, {}).get("thua"):
             self.grown(stage, img)
-        if not self.team and self.turn >= self.tries:
-            raise Stop(f"đánh {self.turn} trận chưa qua được ải {stage}. Nâng cấp thú rồi chạy lại.")
+        if not self.team and self.turn >= (min(self.tries, RETRIES) if stage == self.stuck else self.tries):
+            if not self.rally:
+                raise Stop(f"đánh {self.turn} trận chưa qua được ải {stage}. Nâng cấp thú rồi chạy lại.")
+            self.log(f"   Đánh {self.turn} trận chưa qua được ải {stage}: nghỉ đánh {REST // 60} phút, vẫn canh tổng tiến công. Nâng cấp thú thì dễ qua hơn.")
+            self.stuck, self.stage, self.resting = stage, None, time.time() + REST
+            return self.go(BACK)
         if not self.cards:
             self.prepare(img)
         self.team = self.team or self.next_team()

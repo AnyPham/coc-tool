@@ -137,8 +137,9 @@ def test_doc_du_ban_tren_may_dai(wide, tall, reader):
 
 @pytest.mark.parametrize("tall, top", SHAPES[1:])
 def test_mau_trum_va_cau_ca_tren_may_dai(tall, top):
-    short = picture(REAL / "trung-tran-auto.png")
-    assert climb.boss_health(short) is None or climb.boss_health(short) > 0
+    for wide in (720, 1080, 1440):
+        hands, p = shown("viet-tran-trum", "đánh", tall, top, wide=wide)
+        assert not top or climb.boss_health(p.screenshot()) == pytest.approx(0.98, abs=0.04)
     _, p = shown("ca-can", "câu", tall, top)
     img = p.screenshot()
     assert fish.button(img) == "tím" and fish.bar(img) == pytest.approx(fish.bar(picture(REAL / "ca-can.jpg")), abs=3) if fish.bar(img) else fish.biting(img)

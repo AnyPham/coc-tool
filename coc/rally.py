@@ -16,13 +16,13 @@ import numpy as np
 
 from . import formation
 from .ban import keys
-from .climb import CLOSE, DONE, HIDE, NEXT, PINBALL, RETRY, SIZE, Climber, green
+from .climb import BACK, CLOSE, SIZE, Climber, green
 from .engine import is_money
 from .fish import dark
 from .learn import CROSS
 from .vision import picture, plain
 
-GOLD, ZOOM, BACK = (450, 1510), (60, 1230), (70, 1505)   # nút Săn Vàng, kính lúp, mũi tên quay ra
+GOLD, ZOOM = (450, 1510), (60, 1230)   # nút Săn Vàng, kính lúp
 CHAT, NO = (836, 1230), (240, 1008)                      # nút chat ở bản đồ Săn Vàng; nút Hủy ở bảng "Kiểm tra ô này?"
 JOIN, EMPTY = (515, 1505), (620, 42)                     # nút Tham Gia; chỗ trống trên cùng, chạm để đóng bảng tin
 APPLIED = ["dangch", "dathamgia", *keys("da_xin")]       # chữ trên thẻ mình đã xin vào: "Đang chờ" hay đọc ra "Đang chd"
@@ -541,9 +541,6 @@ class Rally:
 class Watcher(Climber):
     """Chỉ canh tổng tiến công, không đánh ải."""
 
-    HOME = {"màn chính": PINBALL, "bản đồ": CLOSE, "bản đồ vàng": CLOSE, "xếp": BACK, "thắng": NEXT, "thua": RETRY, "đánh": HIDE,
-            "tổng xong": DONE}
-
     def __init__(self, device, reader, log=print):
         super().__init__(device, reader, log)
         self.rally, self.told = Rally(self), False
@@ -552,17 +549,10 @@ class Watcher(Climber):
         return {name: do for name, do in super().cures().items() if "thẻ thú" not in name}
 
     def step(self, img):
-        screen = self.known(img)
-        if not screen:
-            return self.unknown(img)
-        if screen != "nhà":
-            return self.go(self.HOME[screen])
-        if not self.told:
+        if not self.told and self.where(img) == "nhà":
             self.log("Đang canh loa ở màn chính. Có người mở tổng tiến công là tool vào xin.")
-        self.told = True
-        if not self.rally.turn(img):
-            self.wait(self.rally.CALM)
-        self.well()
+            self.told = True
+        self.watch(img)
 
     def summary(self):
         return f"Lần này xin vào {self.rally.joined} tổng tiến công" + (f", tự gỡ {self.escape.solved} chỗ kẹt." if self.escape.solved else ".")

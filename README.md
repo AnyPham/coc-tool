@@ -72,7 +72,7 @@ Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game
 
 ## Từng tool làm gì
 
-**Chạy ải.** Tự xếp đội hình rồi đánh hết ải này tới ải khác, thua thì đổi đội. Muốn vừa chạy ải vừa vào tổng tiến công thì bật **Chạy song song**.
+**Chạy ải.** Tự xếp đội hình rồi đánh hết ải này tới ải khác, thua thì đổi đội. Muốn vừa chạy ải vừa vào tổng tiến công thì bật **Chạy song song**: ải nào đánh mấy trăm trận vẫn không qua thì tool nghỉ đánh 30 phút rồi thử lại, trong lúc đó vẫn canh tổng tiến công.
 
 **Tổng tiến công.** Chờ ở màn chính, thấy loa báo là vào xin tham gia, nhiều trận cùng lúc thì xin hết một lượt. Bản đồ không hiện trận nào hay bấm không mở được thì tool vào chat liên minh bấm **Tham gia**.
 

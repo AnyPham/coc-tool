@@ -10,7 +10,7 @@ import pytest
 
 from coc import arrange, climb, formation, guess, learn
 from coc.device import DeviceError
-from coc.vision import Reader, Word
+from coc.vision import Reader, Word, picture
 
 REAL = Path(__file__).parent / "anh-that"
 CARDS = {f: [i % 5, i // 5 % 2, 80 + 150 * (i // 10 % 5), (1070, 1235)[i // 50], names[0]]
@@ -446,6 +446,26 @@ def test_tu_man_chinh_vao_ai_roi_qua_ai_lien_tuc_sang_ca_chuong_moi():
     assert c.done == 3 and "đủ số ải" in c.lines[-2]
 
 
+def test_song_song_ma_khong_qua_duoc_ai_thi_van_canh_tong_tien_cong(clock):
+    """Đánh hết số trận vẫn thua thì đừng dừng cả tool: nghỉ đánh nửa tiếng, vẫn canh loa, rồi thử lại."""
+    c, watched = fake(Play(["thua"] * 99), tries=3), []
+    tap = c.device.tap
+    def press(x, y):   # thêm đường ra màn Pinball rồi vào lại ải
+        now = c.device.img
+        tap(x, y)
+        c.device.img = {("xếp", climb.BACK): "nhà", ("nhà", climb.HOME): "bản đồ"}.get((now, (x, y)), c.device.img)
+    def turn(img):
+        watched.append((len(c.played), clock.t))
+        if len(c.played) > 3 and clock.t > c.resting - 60:
+            c.stop()
+    c.device.tap, c.wait = press, lambda seconds: c.check() or clock.sleep(seconds)
+    c.rally = type("", (), {"turn": lambda self, img: turn(img), "mini": lambda self, img: "thua", "CALM": 4, "joined": 0})()
+    c.run()
+    calm = [t for fights, t in watched if fights == 3]
+    assert len(c.played) == 6 and calm[-1] - calm[0] > climb.REST - 60 and max(b - a for a, b in zip(calm, calm[1:])) < 20
+    assert sum("nghỉ đánh 30 phút" in line for line in c.lines) == 2 and not any("Trục trặc" in line for line in c.lines), c.lines
+
+
 def test_thua_thi_doi_doi_hinh_khac_roi_danh_lai():
     c = fake(Play(["thua", "thua", "thắng"]), rounds=1)
     c.run()
@@ -634,8 +654,28 @@ def test_het_gio_o_ai_trum_thi_tinh_theo_mau_trum():
     c = climb.Climber(None, None)
     c.clock, c.boss = [3, 0, 0, 0], 0.28
     assert c.timeout() and c.short() == 24
-    c.clock = [50] * 3   # chết hết trước khi hết giờ thì vẫn tính theo đồng hồ
-    assert not c.timeout() and c.short() == 50
+    c.clock = [50] * 3   # chết hết trước khi hết giờ mà trùm sắp chết thì cũng là suýt thắng
+    assert not c.timeout() and c.short() == 24
+    c.boss = 1.0         # trùm còn nguyên máu thì đội nào trụ được lâu hơn là khá hơn
+    assert c.short() == 50
+    c.boss = None
+    assert c.short() == 50
+
+
+def test_la_cay_mau_cam_khong_phai_thanh_mau_trum():
+    """25-60 (29/12/2026): cảnh mùa thu đầy lá cam, tool ghi "trùm còn 10% máu" trong khi trùm còn nguyên."""
+    img = np.full((1600, 900, 3), (110, 175, 215), np.uint8)
+    cv2.rectangle(img, (410, 432), (489, 446), (20, 20, 25), -1)     # khung đen của thanh máu
+    cv2.rectangle(img, (414, 435), (414 + 35, 444), (30, 80, 236), -1)
+    for x, y, w, h in ((865, 902, 7, 10), (0, 840, 9, 10), (528, 300, 10, 11)):
+        cv2.rectangle(img, (x, y), (x + w - 1, y + h - 1), (30, 80, 236), -1)
+    assert climb.boss_health(img) == pytest.approx(0.5, abs=0.02)
+    cv2.rectangle(img, (410, 432), (489, 446), (110, 175, 215), -1)
+    assert climb.boss_health(img) is None
+    assert climb.boss_health(picture(REAL / "viet-tran-trum.jpg")) == pytest.approx(0.98, abs=0.04)   # ảnh nén nên thanh ngắn đi một chút
+    for path in REAL.glob("*.*"):   # màn nào không có trùm thì đừng thấy trùm
+        if "-trum" not in path.name and (other := picture(path)).shape[:2] == (1600, 900):
+            assert climb.boss_health(other) is None, path.name
 
 
 def test_doi_thua_hoai_o_ai_trum_thi_nhuong_doi_khac(monkeypatch):
