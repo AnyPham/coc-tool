@@ -74,7 +74,7 @@ Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game
 
 **Chạy ải.** Tự xếp đội hình rồi đánh hết ải này tới ải khác, thua thì đổi đội. Muốn vừa chạy ải vừa vào tổng tiến công thì bật **Chạy song song**.
 
-**Tổng tiến công.** Chờ ở màn chính, thấy loa báo là vào xin tham gia. Bản đồ không hiện trận nào hay bấm không mở được thì tool vào chat liên minh bấm **Tham gia**.
+**Tổng tiến công.** Chờ ở màn chính, thấy loa báo là vào xin tham gia, nhiều trận cùng lúc thì xin hết một lượt. Bản đồ không hiện trận nào hay bấm không mở được thì tool vào chat liên minh bấm **Tham gia**.
 
 **Tìm cổ vật.** Tự đi săn cổ vật, được món phá kỷ lục thì rút lui để giữ. Trước khi bấm Bắt đầu, bạn mở sẵn màn **Phiêu Lưu Cổ Vật**. Nó đi tới khi hết đuốc, muốn ít hơn thì ghi **Số lượt**.
 

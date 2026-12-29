@@ -170,7 +170,7 @@ def test_chat_va_bang_danh_sach_tong_tien_cong(tall, top, reader):
         p = phone.Phone(hands)
         seen, r = p.screenshot(), rally.Rally(climb.Climber(p, reader))
         assert r.place(seen) == screen and rally.bars(seen, sides) == pytest.approx(ys, abs=2)
-        assert screen != "chat" or len(rally.invites(seen, reader)) == 2 and rally.shield(seen) == pytest.approx(220, abs=2)
+        assert screen != "chat" or len([*rally.invites(seen, reader)]) == 2 and rally.shield(seen) == pytest.approx(220, abs=2)
         for at in [(x, ys[0]), climb.CLOSE]:
             p.tap(*at)
             assert hands.strokes[-1][2][0] == pytest.approx((at[0], at[1] + tall - 1600), abs=2)
@@ -190,12 +190,12 @@ def test_anh_that_cua_may_dai(name, tool, place, top, reader):
     c.rally = rally.Rally(c)
     assert (c.where(img), place and c.rally.place(img), p.long.top) == (tool, place, top)
     if name == "chat":   # kênh liên minh đang mở, ba thẻ đều đã hết hạn; tô nút xanh lại thì phải đọc ra đủ
-        assert rally.shield(img) == pytest.approx(387, abs=2) and not rally.invites(img, reader)
+        assert rally.shield(img) == pytest.approx(387, abs=2) and not [*rally.invites(img, reader)]
         for y in (662, 1110, 1558):
             for x1, x2 in rally.CARD:
                 p.hands.img[y - 28:y + 28, x1 - 10:x2 + 10] = (60, 200, 110)
         img = p.screenshot()
-        assert [at for _, at, _ in rally.invites(img, reader)] == ["(21, 11)", "(31, 21)", "(28, 21)"]
+        assert [at for _, at, _ in rally.invites(img, reader)] == ["(28, 21)", "(31, 21)", "(21, 11)"]
 
 
 def test_man_la_thi_nhin_tron_man_hinh():

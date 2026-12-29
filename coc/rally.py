@@ -2,7 +2,8 @@
 
 Có tổng tiến công mới mà mình chưa xin vào thì nút Săn Vàng ở màn Pinball hiện cái loa xanh. Tool chỉ nhìn
 cái loa đó, có loa mới vào bản đồ. Vào rồi thì loa tắt, dù chưa xin được, nên mỗi lần vào phải tìm cho hết cách:
-bản đồ không hiện trận nào, thẻ bị che hay bấm không ra bảng thì tìm trong chat liên minh, ở đó mỗi trận là một thẻ có nút xanh Tham Gia.
+bản đồ không hiện thẻ mới, thẻ bị che hay bấm không ra bảng thì tìm trong chat liên minh, ở đó mỗi trận là một thẻ có nút xanh Tham Gia.
+Nhiều trận cùng một ô đất thì trên bản đồ chồng lên nhau, bấm vào ra bảng danh sách, mỗi dòng một nút Tham Gia.
 Trong lúc đang đánh ải thì cho trận chạy ngầm, ô nhỏ góc trái dưới báo ải đang đánh hay đã thua.
 """
 import re
@@ -22,7 +23,7 @@ from .learn import CROSS
 from .vision import picture, plain
 
 GOLD, ZOOM, BACK = (450, 1510), (60, 1230), (70, 1505)   # nút Săn Vàng, kính lúp, mũi tên quay ra
-CHAT = (836, 1230)                                       # nút chat ở bản đồ Săn Vàng
+CHAT, NO = (836, 1230), (240, 1008)                      # nút chat ở bản đồ Săn Vàng; nút Hủy ở bảng "Kiểm tra ô này?"
 JOIN, EMPTY = (515, 1505), (620, 42)                     # nút Tham Gia; chỗ trống trên cùng, chạm để đóng bảng tin
 APPLIED = ["dangch", "dathamgia", *keys("da_xin")]       # chữ trên thẻ mình đã xin vào: "Đang chờ" hay đọc ra "Đang chd"
 NAMES = ["tongtan", "tongtien", "tancong", *keys("tong_cong")]   # game gọi là "Tổng Tấn Công"
@@ -31,12 +32,15 @@ HEAD = slice(480, 700)   # chỗ ghi giờ ở đầu mỗi dòng của bảng d
 SHIELD = picture(formation.HERE / "khien.png", cv2.IMREAD_GRAYSCALE)   # hình kênh liên minh trong chat; màu đổi theo phe nên so ảnh xám
 BOSS = ["boss", *keys("trum")]                           # chữ ở ô nhỏ khi tới ải trùm
 HORNS = [cv2.resize(picture(formation.HERE / "loa.png"), None, fx=s / 100, fy=s / 100) for s in range(85, 141, 5)]
-AGAIN = 40      # vừa vào ngó xong mà loa vẫn còn thì chờ chừng này giây mới vào lại
+AGAIN, SOON = 40, 10   # vừa vào ngó xong mà loa lại kêu thì chờ chừng này giây mới vào lại: không xin được trận nào, vừa xin được
 GIVE_UP, REST = 3, 1800   # mấy lần liền không vào được bản đồ thì nghỉ chừng này giây rồi mới canh tiếp
 OVER = 330      # trận nào cũng đánh sau 5 phút: quá chừng này giây thì quên thẻ đã bấm trong chat
 PILL = np.zeros((29, 97), np.uint8)   # ô giờ ở chân thẻ: viên đen dài 85x26 trên nền vàng của thẻ, giữa viên là số nên không so chỗ đó
 cv2.line(PILL, (19, 12), (77, 12), 1, 25)
 EDGE = 1 - cv2.rectangle(np.zeros_like(PILL), (15, 4), (81, 21), 1, -1)
+STACK, LINES = np.zeros((60, 18), np.float32), np.zeros((60, 18), np.float32)   # chồng thẻ: bên trái thẻ trên cùng còn vạch đen của thẻ nằm dưới
+STACK[:, [0, 1, 2, 3, 9, 10, 11]] = 1
+LINES[:, [0, 1, 2, 3, 5, 6, 9, 10, 11, 14, 15, 16, 17]] = 1   # chỉ so mấy cột này, chỗ khác xê dịch một hai điểm ảnh
 LATE = 35       # thẻ còn ít giây hơn thế thì thôi: 28/12 còn 29 giây bấm mãi không ra bảng, mà người mở cũng không kịp duyệt
 
 
@@ -77,6 +81,13 @@ def clocks(img, reader):
 def covered(x, y):
     """Chỗ này bị bảng xếp hạng hay các nút của bản đồ che, bấm vào là trúng nút đó."""
     return y < 230 or y > 1290 or x < 270 and y < 375 or x > 720 and y < 525 or x < 125 and y > 920 or x > 775 and y > 1170
+
+
+def pile(img):
+    """Chỗ bấm của chồng thẻ trên bản đồ, None nếu không có. Thẻ trên cùng đã xin rồi hay đang đánh thì trận mới nằm bên dưới."""
+    miss = cv2.matchTemplate((img.max(axis=2) < 45).astype(np.float32), STACK, cv2.TM_SQDIFF, mask=LINES)
+    low, _, (x, y), _ = cv2.minMaxLoc(miss)
+    return (x + 70, y + 30) if low < LINES.sum() * 0.05 and not covered(x + 70, y + 30) else None   # chồng thật lệch 0, các hình khác trên bản đồ từ 0,14
 
 
 def hidden(words, img):
@@ -125,9 +136,8 @@ def shield(img):
 
 
 def invites(img, reader):
-    """Các thẻ tổng tiến công còn nút xanh trong chat: [(y của nút, toạ độ ô đất, người mở)]. Thư mời vào nhóm cũng có nút xanh nên phải đọc chữ trên thẻ."""
-    out = []
-    for y in bars(img, CARD):
+    """Lần lượt từ dưới lên, các thẻ tổng tiến công còn nút xanh trong chat: (y của nút, toạ độ ô đất, người mở). Thư mời vào nhóm cũng có nút xanh nên phải đọc chữ trên thẻ."""
+    for y in reversed(bars(img, CARD)):
         top = max(0, y - 285)   # chỉ đọc quanh thẻ, đọc cả màn hình lâu gấp đôi; hàng của mỗi chữ thì tính từ giữa nút
         words = [(w.text, w.x + 280, w.y + top - y) for w in reader.read(img[top:y + 45, 280:800])]
         text = " ".join(t for t, x, row in words if x > 440 and -218 < row < -35)
@@ -135,8 +145,7 @@ def invites(img, reader):
         join = any("thamgia" in plain(t) for t, x, row in words if abs(row) < 35)
         if any(k in plain(text) for k in NAMES) or at and (join or re.search(r"\d\s*/\s*\d", text)):   # dòng tên có khi bị ô "Tin nhắn chưa đọc" che
             who = "".join(plain(t) for t, x, row in words if x > 290 and row < -218)
-            out.append((y, at and f"({at[1]}, {at[2]})", who))
-    return out
+            yield y, at and f"({at[1]}, {at[2]})", who
 
 
 class Rally:
@@ -149,17 +158,19 @@ class Rally:
         self.failed, self.joined = 0, 0
         self.shy = []   # giờ kết thúc của các thẻ bấm một lần mà bảng không mở
         self.at = None  # màn vừa thấy
-        self.tried, self.chatted = [], 0   # [(quên lúc nào, toạ độ, người mở)] các thẻ đã bấm trong chat; lần cuối xem chat
+        self.tried, self.idle = [], 0   # [(quên lúc nào, toạ độ, người mở)] các thẻ đã bấm trong chat; mấy lần liền vào mà không xin được
 
     def turn(self, img):
         """Đang ở màn Pinball. Có loa thì vào xin tham gia rồi quay ra, trả về True."""
         if time.time() < self.next or not horn(img):
             return False
         self.tool.log("Có loa tổng tiến công, vào bản đồ Săn Vàng.")
+        before = self.joined
         try:
             ok = self.visit()
         finally:
-            self.next = time.time() + AGAIN
+            self.idle = 0 if self.joined > before else self.idle + 1
+            self.next = time.time() + (AGAIN * min(4, max(1, self.idle - 1)) if self.idle else SOON)
             self.leave()
         self.failed = 0 if ok else self.failed + 1
         if self.failed >= GIVE_UP:
@@ -187,6 +198,10 @@ class Rally:
             self.tool.familiar(now)
         elif self.tool.where(img) == "tổng xong":
             self.tool.step(img)
+        elif self.tool.label(img[712:766, 250:650], "Kiểm tra ô"):   # lỡ bấm trúng thẻ chia sẻ ô đất trong chat
+            self.tool.go(NO)
+        elif self.loading(img):
+            self.tool.familiar("đang tải bản đồ")
         elif time.time() - self.tool.seen < 10 and (dark(img) or self.tool.label(img[1455:1510, 250:650], "Chạm để tiếp tục")):
             self.tool.go(EMPTY)   # báo cáo và tin của mùa giải, hiện ra lần đầu vào bản đồ mỗi ngày
         else:
@@ -209,13 +224,17 @@ class Rally:
             return "chat"
         if self.listed(img):
             return "danh sách"
-        if self.tool.label(img[1410:1456, 740:870], "Liên Minh"):
+        if self.tool.label(img[1410:1456, 740:870], "Liên Minh") and not self.loading(img):
             return "bản đồ vàng"
         if self.button(img) is not None:
             return "bảng"
         if self.tool.label(img[1535:1586, 385:515], "Săn Vàng"):
             return "nhà"
         return None
+
+    def loading(self, img):
+        """Bản đồ mới mở, trên rương Phần Thưởng còn ghi giờ mẫu #12:12:12: game chưa tải xong, chưa hiện thẻ, bấm gì cũng không ăn."""
+        return "121212" in plain(self.tool.reader.line(img[1375:1407, 575:705])[0])
 
     def left(self, img, area=(slice(740, 792), slice(395, 545))):
         """Còn mấy giây nữa đánh, ghi trên bảng tham gia. None nếu không phải bảng đó."""
@@ -238,19 +257,21 @@ class Rally:
 
     def until(self, where, seconds, *spots):
         """Chờ tới khi thấy màn where (hoặc một trong các màn đó), giữa chừng cứ 3 giây lại bấm một chỗ trong spots nếu còn ở màn lúc đầu.
+        Chờ bản đồ mà bị game đẩy về màn Pinball (tải hỏng vì mạng hay máy yếu) thì vào lại.
 
         Trả về ảnh hoặc None, còn self.at là màn đang thấy.
         """
         where = (where,) if isinstance(where, str) else where
-        begin, start, last, spots = time.time(), None, 0, cycle(spots or [None])
-        while time.time() < begin + seconds:
+        end, start, last, pressed, spots = time.time() + seconds, None, 0, False, cycle(spots or [None])
+        while time.time() < end or pressed:   # vừa bấm xong thì nhìn thêm một lần: máy ì thì riêng lệnh bấm có khi treo 20 giây
             img, now = self.look()
             if now in where:
                 return img
-            start = start or now   # lần đầu nhìn không ra thì lấy lần sau, đừng đứng chờ mãi
-            if now and now == start and time.time() > last + 3 and (at := next(spots)):
+            start, pressed = start or now, False   # lần đầu nhìn không ra thì lấy lần sau, đừng đứng chờ mãi
+            again = GOLD if now == "nhà" and "bản đồ vàng" in where else None
+            if now and time.time() < end and time.time() > last + 3 and (at := again or now == start and next(spots)):
                 self.tool.device.tap(*at)
-                last = time.time()
+                last, pressed = time.time(), True
             self.tool.wait(0.4)
         return None
 
@@ -258,16 +279,29 @@ class Rally:
     def visit(self):
         if self.until("bản đồ vàng", 40, GOLD) is None:   # vào lần đầu trong ngày còn phải đóng mấy bảng tin
             return False
-        done, empty, small, peeked, asked = 0, 0, False, False, False
+        done, empty, small, peeked, asked, opened = 0, 0, False, False, False, False
         for turn in range(10):
-            for glance in range(1 if turn else 4):   # bản đồ mới mở, thẻ hiện sau một nhịp: nhìn nhanh mấy lần, trận chỉ có 4 chỗ
+            for glance in range(1 if turn else 3):   # bản đồ mới mở, thẻ hiện sau một nhịp: nhìn nhanh mấy lần, có trận chỉ 4 chỗ
                 self.tool.device.window = (turn + glance) % 3   # điện thoại màn dài: mỗi lần nhìn một khúc của bản đồ, xem long.py
-                img = self.until("bản đồ vàng", 15)
+                img = self.until("bản đồ vàng", 40)
                 if img is None:
                     return True
                 now = time.time()
                 if new := self.fresh(clocks(img, self.tool.reader), now):
                     break
+            if done and not new:
+                return True
+            stack = None if new or opened else pile(img)
+            if stack:   # trận mới nằm dưới thẻ đã xin hay đang đánh: bấm vào chồng thẻ là ra bảng danh sách
+                opened, before = True, self.joined
+                self.join(None, stack)
+                done += self.joined > before
+                continue
+            if not (new or asked):   # loa chỉ kêu khi có trận mới: bản đồ không thấy thì nó ở trong chat liên minh
+                asked = True
+                if self.chat():
+                    return True
+                continue
             words = [] if new else self.tool.reader.read(img)
             new = new or self.fresh(cards(words), now)
             late = [c for c in new if c[2] < LATE]
@@ -288,13 +322,11 @@ class Rally:
                 if done or empty == 3:
                     return True
                 empty += 1   # bản đồ mới mở, thẻ chưa hiện kịp
-            mine = any(k in plain(w.text) for w in words for k in APPLIED)   # loa còn kêu vì trận đã xin chưa đánh: lâu lâu mới xem chat
-            if not asked and (new or (peek or empty == 2) and (not mine or now > self.chatted + 3 * AGAIN)):
+            if new and not asked:
                 asked = True
                 if self.chat():
                     return True
-                if new or peek:   # nãy giờ bản đồ đã khác: nhìn lại
-                    continue
+                continue   # nãy giờ bản đồ đã khác: nhìn lại
             if peek:
                 self.join(None, peek[0])
                 peeked, done = True, done + 1
@@ -334,8 +366,11 @@ class Rally:
 
     def ask(self, img, end):
         """Đang ở bảng xin vào một trận: bấm Tham Gia rồi quay ra bản đồ."""
-        left = max(0, round(end - time.time()))
-        asked = False
+        left, asked = max(0, round(end - time.time())), False
+        if any(k in plain(self.button(img) or "") for k in (*APPLIED, "chochap")):   # trận này xin rồi
+            self.known.append(end)
+            self.until("bản đồ vàng", 8, BACK)
+            return
         for _ in range(4):
             if not self.ready(img):
                 break
@@ -354,62 +389,86 @@ class Rally:
         self.tool.log(f"Đã xin vào tổng tiến công thứ {self.joined}" + ("." if left is None else f", {left // 60} phút {left % 60:02d} giây nữa đánh."))
 
     def sign(self):
-        """Đang ở bảng danh sách: bấm Tham Gia ở từng dòng còn xanh. Bấm được thì nút của dòng đó thành xám."""
-        skip, before, last = 0, self.joined, None
-        for _ in range(20):
-            img, now = self.steady()
-            if now != "danh sách":
-                break
-            rows = bars(img, ROW)
-            if skip < len(rows):
-                y = rows[skip]
-                left = self.left(img, (slice(y - 248, y - 192), HEAD))
-                if not is_money(self.tool.reader.line(img[y - 36:y + 36, 590:812])[0]):
+        """Đang ở bảng danh sách: bấm Tham Gia ở mọi dòng còn xanh. Bấm được thì nút của dòng đó thành xám tại chỗ.
+        Trả về True nếu đã xem tới cuối bảng, False nếu bảng đóng giữa chừng (bấm lệch nút thì game mở bảng của riêng trận đó)."""
+        skip, sure, before, last, end = 0, False, self.joined, None, time.time() + 90
+        img, now = self.calm()
+        while now == "danh sách" and time.time() < end:
+            rows = bars(img, ROW)[skip:]
+            rows = [y for y in (rows if sure else rows[:1]) if not is_money(self.tool.reader.line(img[y - 36:y + 36, 590:812])[0])]   # dòng đầu bấm được rồi thì các dòng sau bấm liền tay
+            if rows:
+                for y in rows:
                     self.tool.device.tap(700, y)
-                    self.tool.wait(1.2)
-                    img, now = self.steady()
-                    if now == "bảng":
-                        return self.ask(img, time.time() + self.left(img))
-                    if now == "danh sách" and len(bars(img, ROW)) < len(rows):
-                        self.got(left)
-                        continue
-                skip += 1
-            elif last is not None and cv2.absdiff(img[1100:1480], last).mean() < 4:   # kéo mà bảng không nhích nữa là hết
+                    self.tool.wait(0.3)
+                self.tool.wait(0.9)
+                old, (img, now) = img, self.steady()
+                if now == "bảng":
+                    self.ask(img, time.time() + self.left(img))
+                    return False
+                still = bars(img, ROW) if now == "danh sách" else rows
+                won = [y for y in rows if all(abs(y - s) > 30 for s in still)]
+                for y in won:
+                    self.got(self.left(old, (slice(y - 248, y - 192), HEAD)))
+                skip, sure = skip + (not won), sure or bool(won)
+            elif last is not None and cv2.absdiff(img[1100:1480], last).mean() < 8:   # kéo mà bảng không nhích nữa là hết
                 break
             else:
                 last, skip = img[1100:1480], 0
                 self.tool.device.swipe(450, 1250, 450, 650, 500)
-                self.tool.wait(1.2)
+                self.tool.wait(0.4)
+                img, now = self.calm()
         if self.joined == before:
             self.tool.log("   Bảng danh sách không còn trận nào xin được.")
+        return now == "danh sách"
+
+    def calm(self):
+        """Như steady(), nhưng bảng danh sách còn đang trôi thì chờ nó đứng yên: bấm lúc đang trôi là lệch nút."""
+        img, now = self.steady()
+        for _ in range(8):
+            if now != "danh sách":
+                break
+            old, (img, now) = img, self.steady()
+            if cv2.absdiff(img[1100:1480], old[1100:1480]).mean() < 8:   # đứng yên lệch 3, đang trôi từ 50
+                break
+        return img, now
 
     def chat(self):
         """Không vào được từ bản đồ: tìm trong chat liên minh rồi về lại bản đồ. Trả về True nếu xin được trận nào."""
-        self.tool.log("   Bản đồ không bấm vào được trận nào, tìm trong chat liên minh.")
-        self.chatted, before = time.time(), self.joined
-        for _ in range(5):
+        self.tool.log("   Bản đồ không có thẻ nào mới bấm được, tìm trong chat liên minh.")
+        before, spots, missed, told = self.joined, set(), 0, None   # spots: các ô đất đã xem xong, thẻ khác cùng ô thì cũng ra bảng đó
+        for _ in range(8):
             if self.until("chat", 10, CHAT) is None:
                 self.tool.log("   Bấm nút chat mà khung chat không mở.")
                 break
-            card = self.invite(1 if self.joined > before else 3)
+            card = self.invite(1 if self.joined > before else 3, spots)
             if not card:
                 if self.joined == before:
                     self.tool.log("   Chat liên minh cũng không có trận nào xin được.")
                 break
             y, at, who = card
-            self.tried.append((time.time() + OVER, at, who))
-            self.tool.log(f"   Trong chat có tổng tiến công{f' ở ô {at}' if at else ''}, bấm Tham Gia.")
+            if told != (at, who):
+                told = at, who
+                self.tool.log(f"   Trong chat có tổng tiến công{f' ở ô {at}' if at else ''}, bấm Tham Gia.")
             self.tool.device.tap(524, y)
-            self.tool.wait(1)
-            img = self.until(("danh sách", "bảng"), 6)
+            self.tool.wait(0.8)
+            img = self.until(("danh sách", "bảng"), 2)
+            if img is None and self.at == "chat" and not missed:   # có tin mới thì khung chat trôi lên nên bấm trượt: nhìn lại rồi bấm lại
+                missed = 1
+                continue
+            missed, had = 0, self.joined
+            img = self.until(("danh sách", "bảng"), 4) if img is None else img
             if img is None and self.at == "bản đồ vàng":   # game chỉ đưa tới ô đất đó: bấm thẻ trên bản đồ
                 img = self.tool.device.screenshot()
                 for x, y, left in [c for c in clocks(img, self.tool.reader) or cards(self.tool.reader.read(img)) if not covered(*c[:2])][:1]:
                     self.join(time.time() + left, (x, y), (x, y + 48))
             elif self.at == "danh sách":
-                self.sign()
+                if not self.sign() and self.joined > had:   # bảng đóng giữa chừng: mở lại, còn mấy trận nữa
+                    self.leave("bản đồ vàng")
+                    continue
+                spots |= {at} - {None}
             elif self.at == "bảng":
                 self.ask(img, time.time() + self.left(img))
+            self.tried.append((time.time() + OVER, at, who))
             self.leave("bản đồ vàng")
         self.leave("bản đồ vàng")
         return self.joined > before
@@ -434,22 +493,30 @@ class Rally:
         self.tool.log("   Không thấy kênh liên minh trong chat.")
         return None
 
-    def invite(self, turns):
-        """Đang ở màn chat: thẻ tổng tiến công mới nhất còn xin được trong kênh liên minh, None nếu không có. turns: xem mấy màn tin."""
+    def invite(self, turns, spots=()):
+        """Đang ở màn chat: thẻ tổng tiến công mới nhất còn xin được trong kênh liên minh, None nếu không có.
+        turns: xem mấy màn tin. spots: các ô đất vừa xem xong, thẻ ở đó thì bỏ qua."""
         img = self.channel()
         for turn in range(turns):
             if img is None:
                 break
             self.tried = [t for t in self.tried if t[0] > time.time()]
-            for card in reversed(invites(img, self.tool.reader)):
-                if not any(at == card[1] and SequenceMatcher(None, who, card[2]).ratio() > 0.6 for _, at, who in self.tried):
-                    return card
+            for y, at, who in invites(img, self.tool.reader):
+                if at not in spots and not any(at == a and SequenceMatcher(None, w, who).ratio() > 0.6 for _, a, w in self.tried):
+                    return self.drift(img, y), at, who
             if turn < turns - 1:   # xem tin cũ hơn
                 self.tool.device.swipe(520, 500, 520, 1150, 500)
                 self.tool.wait(1.2)
                 img, now = self.steady()
                 img = img if now == "chat" else None
         return None
+
+    def drift(self, img, y):
+        """Đọc chữ mất một hai giây, trong lúc đó có tin mới là khung chat trôi lên: chụp lại xem nút của thẻ giờ ở hàng nào."""
+        top = max(0, y - 120)
+        now = self.tool.device.screenshot()
+        _, score, _, (_, at) = cv2.minMaxLoc(cv2.matchTemplate(now[:1480, 290:760], img[top:y + 40, 290:760], cv2.TM_CCOEFF_NORMED))
+        return at + y - top if score > 0.9 else y
 
     def leave(self, home="nhà"):
         """Quay về màn Pinball, hay chỉ về tới bản đồ. Nút X của bản đồ nằm đúng chỗ nút 夺金 nên phải nhìn rõ đang ở đâu mới bấm."""
@@ -458,7 +525,7 @@ class Rally:
             img, now = self.look()
             if now in (home, "nhà"):
                 return
-            cross = cv2.matchTemplate(img[1480:1600, 380:520], CROSS, cv2.TM_CCOEFF_NORMED).max() > 0.8
+            cross = not dark(img) and cv2.matchTemplate(img[1480:1600, 380:520], CROSS, cv2.TM_CCOEFF_NORMED).max() > 0.8   # màn tối là có bảng khác đè lên, bấm X không ăn
             if now == "bảng":
                 self.tool.go(BACK)
             elif now in ("bản đồ vàng", "chat", "danh sách") or cross:

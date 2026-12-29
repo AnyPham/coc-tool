@@ -12,7 +12,7 @@ import pytest
 
 import chat_gia
 from coc import climb, learn, rally
-from coc.rally import CHAT, EMPTY, GOLD, JOIN, ZOOM, Rally, Watcher, cards, clocks, hidden, horn
+from coc.rally import CHAT, EMPTY, GOLD, HEAD, JOIN, NO, ROW, ZOOM, Rally, Watcher, bars, cards, clocks, hidden, horn, pile
 from doc_nho import quick_reader
 
 HERE = Path(__file__).parent.parent
@@ -33,7 +33,9 @@ def anh():
     out |= {"bảng": real("trung-tong-bang"), "bảng đã xin": real("viet-tong-bang-da-xin"), "loa": out["nha"].copy(),
             "thẻ": real("viet-tong-moi"), "thẻ đã xin": real("viet-tong-the-da-xin"),
             "tổng xong": real("viet-tong-xong"), "thẻ sát giờ": real("viet-tong-the-sat-gio"),
-            "thẻ kề nhau": real("viet-tong-the-canh-nhau"), "thẻ bị đè": real("viet-tong-the-bi-de"), "thẻ ria": real("viet-tong-the-ria")}
+            "thẻ kề nhau": real("viet-tong-the-canh-nhau"), "thẻ bị đè": real("viet-tong-the-bi-de"), "thẻ ria": real("viet-tong-the-ria"),
+            "chồng đã xin": real("viet-tong-chong-da-xin"), "chồng đang đánh": real("viet-tong-chong-dang-danh"), "bảng nhiều trận": real("viet-tong-danh-sach"),
+            "hỏi ô đất": real("viet-hoi-o-dat"), "bản đồ đang tải": real("viet-tong-dang-tai")}
     out["loa"][1370:1510, 270:380] = real("trung-nha-loa")[1370:1510, 270:380]
     return out
 
@@ -81,7 +83,9 @@ def test_viet_nhin_dung_man(anh, reader):
     assert {n: c.where(i) for n, i in anh.items() if "ả" not in n} == {
         "nha": "nhà", "nha-danh": "nhà", "nha-thua": "nhà", "nha-trum": "nhà", "loa": "nhà", "xep-auto-tat": "xếp", "xep-auto-bat": "xếp", "tran-auto": "đánh",
         "ban-do-vang": "bản đồ vàng", "thẻ": "bản đồ vàng", "thẻ đã xin": "bản đồ vàng", "thẻ sát giờ": "bản đồ vàng", "thẻ kề nhau": "bản đồ vàng",
-        "thẻ bị đè": "bản đồ vàng", "thẻ ria": "bản đồ vàng", "tổng xong": "tổng xong", "bao-cao": None, "tin-ngay": None, "chat-het-han": None, "chat-con-han": None}
+        "thẻ bị đè": "bản đồ vàng", "thẻ ria": "bản đồ vàng", "tổng xong": "tổng xong", "bao-cao": None, "tin-ngay": None, "chat-het-han": None, "chat-con-han": None,
+        "chồng đã xin": "bản đồ vàng", "chồng đang đánh": "bản đồ vàng", "hỏi ô đất": None}
+    assert c.rally.place(anh["bản đồ đang tải"]) is None and c.rally.loading(anh["bản đồ đang tải"]) and not c.rally.loading(anh["thẻ"])
     assert [c.rally.mini(anh[n]) for n in ("nha", "nha-danh", "nha-thua", "nha-trum")] == [None, "33-13", "thua", "trùm"]
     assert [horn(anh[n]) for n in ("loa", "nha", "nha-danh", "nha-thua")] == [True, False, False, False]
     assert not climb.auto_on(anh["xep-auto-tat"]) and climb.auto_on(anh["xep-auto-bat"])
@@ -124,6 +128,17 @@ def test_viet_loa_con_keu_ma_da_xin_roi_thi_noi_ro_va_quay_ra(anh, reader, clock
     w.step(may.screenshot())
     assert may.at == "nha" and JOIN not in may.taps and (w.rally.joined, w.rally.failed) == (0, 0), (may.at, may.taps)
     assert [s for s in said if "Không có trận nào mới" in s] == said[-1:], said
+
+
+def test_viet_nhin_ra_chong_the_va_bang_danh_sach_that(anh, reader):
+    """29/12 lúc 7:00 cả liên minh đánh chung một ô: trên bản đồ là một chồng thẻ, trận mới nằm dưới thẻ đã xin hay đang đánh."""
+    assert {n: pile(anh[n]) for n in anh if n.startswith(("thẻ", "chồng", "ban-do"))} == {
+        "ban-do-vang": None, "thẻ": None, "thẻ đã xin": None, "thẻ sát giờ": None, "thẻ kề nhau": None, "thẻ bị đè": None, "thẻ ria": None,
+        "chồng đã xin": (531, 274), "chồng đang đánh": (472, 695)}
+    assert not clocks(anh["chồng đã xin"], reader) and not clocks(anh["chồng đang đánh"], reader)
+    r = Rally(climb.Climber(None, reader, print))
+    assert (r.place(anh["bảng nhiều trận"]), bars(anh["bảng nhiều trận"], ROW)) == ("danh sách", [510, 854, 1198])
+    assert [r.left(anh["bảng nhiều trận"], (slice(y - 248, y - 192), HEAD)) for y in (854, 1198)] == [103, 131]
 
 
 def test_tim_o_gio_den_khop_voi_doc_ca_ban_do(anh, reader):
@@ -243,9 +258,9 @@ SIGN = {("bảng 0", 700, 888): "bảng 1", ("bảng 1", 700, 1232): "bảng 2"}
 def test_viet_nhin_ra_chat_va_bang_danh_sach(anh, chat, reader):
     r = Rally(climb.Climber(None, reader, print))
     assert {n: r.place(i) for n, i in chat.items()} == {n: "chat" if "chat" in n else "danh sách" for n in chat}
-    assert [n for n, i in anh.items() if rally.chatting(i) or r.listed(i)] == ["chat-het-han", "chat-con-han"]
+    assert [n for n, i in anh.items() if rally.chatting(i) or r.listed(i)] == ["chat-het-han", "chat-con-han", "bảng nhiều trận"]
     assert [[c[1] for c in rally.invites(chat[n], reader)] for n in ("chat", "chat hai thẻ", "chat đã xin", "chat trống", "chat mời nhóm", "chat thế giới")] == [
-        ["(9, 21)"], ["(9, 21)", "(15, 14)"], [], [], [], []]
+        ["(9, 21)"], ["(15, 14)", "(9, 21)"], [], [], [], []]
     assert [len(rally.bars(chat[f"bảng {i}"], rally.ROW)) for i in range(3)] == [2, 1, 0]
     assert rally.shield(chat["chat"]) == 220 and rally.shield(chat["chat kênh khuất"]) is None
 
@@ -254,11 +269,11 @@ def test_viet_chat_that(anh, reader):
     """Ảnh chat thật của bản Việt lúc hai trận đều "Đã hết hạn" (tên đã che). Tô hai nút thành xanh lá thì phải nhận ra cả thẻ bị ô "Tin nhắn chưa đọc" che mất tên."""
     img = anh["chat-het-han"].copy()
     assert Rally(climb.Climber(None, reader, print)).place(img) == "chat" and rally.shield(img) == 387
-    assert not rally.invites(img, reader)
+    assert not [*rally.invites(img, reader)]
     for y in (712, 1160):
         img[y - 32:y + 32, 292:752] = chat_gia.GREEN
     img = chat_gia.write(img, [("Tham Gia", 522, y, 30, (255, 255, 255), True) for y in (712, 1160)])
-    assert [c[:2] for c in rally.invites(img, reader)] == [(712, "(31, 21)"), (1160, "(28, 21)")]
+    assert [c[:2] for c in rally.invites(img, reader)] == [(1160, "(28, 21)"), (712, "(31, 21)")]
 
 
 def test_viet_the_that_con_han_trong_chat(anh, reader):
@@ -332,10 +347,76 @@ def test_viet_chat_khong_co_tran_nao_thi_quay_ra(at, anh, chat, reader, clock):
 
 
 def test_viet_the_trong_chat_bam_khong_ra_gi_thi_khong_bam_lai(anh, chat, reader, clock):
-    """Trận vừa đánh xong mà thẻ còn xanh: bấm một lần rồi thôi, sang thẻ khác."""
+    """Trận vừa đánh xong mà thẻ còn xanh: bấm lại một lần phòng khi khung chat trôi, vẫn không ra gì thì sang thẻ khác."""
     may, w, said = watch(anh, chat, reader, clock, {("bản đồ", *CHAT): "chat hai thẻ", ("chat hai thẻ", 524, 744): "bảng 0", ("bảng 2", *climb.CLOSE): "bản đồ"} | SIGN)
     assert may.at == "nha" and w.rally.joined == 2, (may.at, may.taps, said)
-    assert [t for t in may.taps if t[0] == 524] == [(524, 1191), (524, 743)], may.taps
+    assert [t for t in may.taps if t[0] == 524] == [(524, 1191)] * 2 + [(524, 743)], may.taps
+
+
+def test_viet_khung_chat_dang_troi_thi_bam_dung_cho_moi(anh, chat, reader, clock, monkeypatch):
+    """29/12 lúc 7:13: đang đọc chữ thì có tin mới đẩy khung chat lên, tool bấm chỗ cũ trúng thẻ chia sẻ ô đất, hiện bảng "Kiểm tra ô này?"."""
+    old = chat["chat"].copy()
+    old[640:1240, 143:] = chat["chat"][192:792, 143:]   # lúc đọc thì thẻ còn nằm thấp hơn 448 điểm
+    shot, looks = May.screenshot, itertools.count()
+    monkeypatch.setattr(May, "screenshot", lambda self: old if self.at == "chat" and next(looks) < 2 else shot(self))
+    may, w, said = watch(anh, chat, reader, clock, {("chat", 524, 1192): "hỏi ô đất", ("hỏi ô đất", *NO): "chat", ("chat", 524, 744): "bảng 0"} | SIGN)
+    assert may.at == "nha" and w.rally.joined == 2 and NO not in may.taps and [t for t in may.taps if t[0] == 524] == [(524, 743)], (may.at, may.taps, said)
+
+
+def test_viet_ban_do_tai_hong_thi_vao_lai(anh, chat, reader, clock, monkeypatch):
+    """29/12 lúc 7:36: bản đồ đang tải thì game báo "Tải tài nguyên thất bại" rồi đẩy về màn Pinball, tool đứng chờ 15 giây rồi bỏ cuộc."""
+    shot, looks = May.screenshot, itertools.count()
+
+    def screenshot(self):
+        if self.at == "bản đồ đang tải" and next(looks) > 3:
+            self.at = "nha-danh"
+        return shot(self)
+    monkeypatch.setattr(May, "screenshot", screenshot)
+    may, w, said = watch(anh, chat, reader, clock, {("loa", *GOLD): "bản đồ đang tải", ("nha-danh", *GOLD): "chồng đã xin", ("chồng đã xin", 531, 274): "bảng 0"} | SIGN)
+    assert may.at == "nha" and w.rally.joined == 2 and may.taps[:3] == [GOLD, GOLD, (531, 274)], (may.at, may.taps, said)
+
+
+def test_viet_lenh_bam_bi_treo_thi_van_nhin_lai(anh, chat, reader, clock, monkeypatch):
+    """29/12 lúc 7:33: máy ì, lệnh bấm nút chat treo 20 giây. Chat mở rồi mà tool hết giờ chờ nên bỏ đi, không nhìn lại lấy một lần."""
+    tap = May.tap
+    monkeypatch.setattr(May, "tap", lambda self, *at: (clock.__setitem__(0, clock[0] + 20 * (at == CHAT)), tap(self, *at))[1])
+    may, w, said = watch(anh, chat, reader, clock, {("chat", 524, 744): "bảng 0"} | SIGN)
+    assert may.at == "nha" and w.rally.joined == 2, (may.at, may.taps, said)
+
+
+def test_viet_bang_danh_sach_con_troi_thi_cho_dung_yen(anh, chat, reader, clock, monkeypatch):
+    """29/12 lúc 7:20: bảng còn trôi 52 điểm mà tool đã bấm, trượt nút nên game mở bảng của riêng trận đó."""
+    moving = chat["bảng 0"].copy()
+    moving[286:1480] = np.roll(moving[286:1480], 52, axis=0)
+    shot, looks = May.screenshot, itertools.count()
+    monkeypatch.setattr(May, "screenshot", lambda self: moving if self.at == "bảng 0" and next(looks) < 2 else shot(self))
+    may, w, said = watch(anh, chat, reader, clock, {("chat", 524, 744): "bảng 0"} | SIGN)
+    assert may.at == "nha" and w.rally.joined == 2 and [t for t in may.taps if t[0] == 700] == [(700, 888), (700, 1232)], (may.at, may.taps, said)
+
+
+def test_viet_bang_danh_sach_dong_giua_chung_thi_mo_lai(anh, chat, reader, clock):
+    """29/12 lúc 7:20: bấm dòng đầu lại ra bảng của riêng trận đó, xin xong thì về bản đồ. Danh sách còn trận khác nên phải mở lại."""
+    moves = {("chat", 524, 744): "bảng 0", ("bảng 0", 700, 888): "bảng", ("bảng", *JOIN): "bảng đã xin", ("bảng đã xin", 70, 1505): "xong", ("xong", *CHAT): "chat lại",
+             ("chat lại", 524, 744): "bảng 1", ("bảng 1", 700, 1232): "bảng 2"}
+    may, w, said = watch(anh, chat | {"chat lại": chat["chat"]}, reader, clock, moves)
+    assert may.at == "nha" and w.rally.joined == 2 and may.taps.count((524, 743)) == 2, (may.at, may.taps, said)
+
+
+def test_viet_lo_bam_trung_the_chia_se_o_dat_thi_bam_huy(anh, chat, reader, clock):
+    may, w, said = watch(anh, chat, reader, clock, {("chat", 524, 744): "hỏi ô đất", ("hỏi ô đất", *NO): "chat"})
+    assert may.at == "nha" and w.rally.joined == 0 and not [s for s in said if "Màn lạ" in s], (may.at, may.taps, said)
+
+
+@pytest.mark.parametrize("at, x, y", [("chồng đã xin", 531, 274), ("chồng đang đánh", 472, 695)])
+def test_viet_tran_moi_nam_duoi_the_khac_thi_mo_chong_the(at, x, y, anh, chat, reader, clock):
+    """29/12 lúc 7:06: loa kêu mà thẻ trên cùng "Đang Chiến Đấu!", tool nói không có trận mới rồi quay ra. Trận mới nằm trong chồng thẻ."""
+    may, w, said = watch(anh, chat, reader, clock, {("loa", *GOLD): at, (at, x, y): "bảng 0"} | SIGN)
+    assert may.at == "nha" and w.rally.joined == 2 and CHAT not in may.taps, (may.at, may.taps, said)
+
+
+def test_viet_chong_the_khong_con_tran_moi_thi_vao_chat(anh, chat, reader, clock):
+    may, w, said = watch(anh, chat, reader, clock, {("loa", *GOLD): "chồng đã xin", ("chồng đã xin", 531, 274): "bảng 2", ("xong", *CHAT): "chat", ("chat", 524, 744): "bảng 0"} | SIGN)
+    assert may.at == "nha" and w.rally.joined == 2 and may.taps.count((531, 274)) == 1, (may.at, may.taps, said)
 
 
 def test_viet_the_chong_nhau_tren_ban_do_mo_ra_bang_danh_sach(anh, chat, reader, clock):
@@ -344,8 +425,8 @@ def test_viet_the_chong_nhau_tren_ban_do_mo_ra_bang_danh_sach(anh, chat, reader,
     assert may.at == "nha" and w.rally.joined == 2 and CHAT not in may.taps, (may.at, may.taps, said)
 
 
-def test_viet_da_xin_roi_thi_lau_lau_moi_xem_chat(anh, chat, reader, clock):
-    """Xin rồi mà trận chưa đánh thì loa còn kêu: lần nào vào cũng mở chat thì chậm việc đánh ải."""
+def test_viet_loa_keu_la_co_tran_moi_nen_lan_nao_cung_xem_chat(anh, chat, reader, clock):
+    """29/12 lúc 7:06 và 7:10: bản đồ chỉ thấy thẻ đã xin, tool tưởng loa kêu vì trận đó nên không xem chat, lỡ mất trận mới."""
     moves = {("loa", *GOLD): "thẻ đã xin", ("thẻ đã xin", *CHAT): "chat đã xin", ("chat đã xin", *climb.CLOSE): "thẻ đã xin", ("thẻ đã xin", *climb.CLOSE): "nha"}
     may, w, said = watch(anh, chat, reader, clock, moves)
     seen = [may.taps.count(CHAT)]
@@ -353,7 +434,7 @@ def test_viet_da_xin_roi_thi_lau_lau_moi_xem_chat(anh, chat, reader, clock):
         may.at, w.rally.next, clock[0] = "loa", 0, clock[0] + later
         w.step(may.screenshot())
         seen.append(may.taps.count(CHAT))
-    assert seen == [1, 1, 2] and w.rally.joined == 0, (seen, may.taps, said)
+    assert seen == [1, 2, 3] and w.rally.joined == 0, (seen, may.taps, said)
 
 
 # ---- bản Trung ----
@@ -415,7 +496,7 @@ c = tool(moves=dict(duong))
 assert c.rally.turn(c.device.screenshot())
 assert c.device.at == "nha-danh" and c.rally.joined == 1 and c.rally.failed == 0, (c.device.at, said)
 assert c.device.taps.count((515, 1505)) == 1
-c.rally.next, c.rally.chatted = 0, 9e9                # vừa xem chat rồi, bản Trung chưa có hình khung chat
+c.rally.next, c.rally.chat = 0, lambda: False         # bản Trung chưa có hình khung chat
 assert not c.rally.turn(anh["nha-danh"])             # không có loa: đứng yên, không vào bản đồ
 c.device.at = "nha-loa"
 c.device.moves[("nha-loa", 450, 1510)] = "tong-da-xin"
