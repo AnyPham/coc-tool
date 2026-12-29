@@ -32,6 +32,7 @@ def window():
 def locks(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "LOCKS", tmp_path)
     monkeypatch.setattr(app, "LOG", tmp_path / "nhat-ky.txt")
+    monkeypatch.setattr(app, "PAST", tmp_path / "lich-su")
 
 
 def wait(window, done, seconds=5):
@@ -91,6 +92,24 @@ def test_bat_dau_va_dung(window, monkeypatch):
     assert "đã dừng" in window.out.get("1.0", "end")
     lines = app.LOG.read_text("utf-8").splitlines()   # nhật ký chép ra tệp, chỉ có lần chạy này
     assert [line[6:] for line in lines] == ["--- Chạy ải ---", "đang chạy", "đã dừng"]
+
+
+def test_xem_lai_nhat_ky_cac_lan_truoc(window, monkeypatch):
+    """29/12: muốn mỗi lần chạy đều được lưu lại để biết lỗi xảy ra lúc nào."""
+    app.PAST.mkdir()
+    for i in range(app.KEEP + 3):
+        (app.PAST / f"20261228-10{i // 60:02d}{i % 60:02d} Câu cá.txt").write_text(f"lần {i}", "utf-8")
+    monkeypatch.setattr(window, "reader", object())
+    monkeypatch.setattr(app, "Device", lambda serial: type("", (), {"fit": lambda self: 1})())
+    window.tool = Tool("Chạy ải", "", lambda device, reader, log, v: type("", (), {"run": lambda self: log("lần này đây"), "stop": lambda self: None})())
+    window.start()
+    wait(window, lambda: window.thread is None)
+    names = window.pick.cget("values")
+    assert names[:2] == [app.NOW, "10:01:02 28/12  Câu cá"] and len([*app.PAST.iterdir()]) == app.KEEP + 1 and "lần này đây" in window.file.read_text("utf-8")
+    window.show(names[1])
+    assert window.old.winfo_manager() and not window.out.winfo_manager() and window.old.get("1.0", "end").strip() == f"lần {app.KEEP + 2}"
+    window.show(app.NOW)
+    assert window.out.winfo_manager() and not window.old.winfo_manager() and "lần này đây" in window.out.get("1.0", "end")
 
 
 def test_hai_cua_so_khong_cung_chay_mot_gia_lap(window, monkeypatch):

@@ -9,7 +9,7 @@ import math
 import cv2
 import numpy as np
 
-SIDE, STEP = 736, 32        # cạnh ngắn của ảnh phóng lên ít nhất chừng này rồi mới dò; hai cạnh phải chia hết cho 32
+SIDE, LESS, STEP = 736, 0.8, 32   # ảnh có cạnh ngắn từ chừng này trở lên thì thu nhỏ lại rồi mới dò cho nhanh; hai cạnh phải chia hết cho 32
 TALL, WIDE, BATCH = 48, 320, 6   # một dòng chữ đưa về cao 48, rộng ít nhất 320, mỗi lần đọc 6 dòng
 LIKELY, SURE = 0.3, 0.5     # từng điểm ảnh, rồi cả khung, phải chắc chừng này mới coi là chữ; đọc ra chữ cũng vậy
 GROW = 1.6                  # mô hình chỉ khoanh phần lõi của dòng chữ, phải nới khung ra
@@ -95,8 +95,9 @@ class Ocr:
 
     def find(self, img):
         h, w = img.shape[:2]
-        k = max(1, SIDE / min(h, w))
-        heat = self.spot(numbers(cv2.resize(img, whole((w * k, h * k))))[None])
+        k = LESS if min(h, w) >= SIDE else 1   # dải hẹp thì để nguyên cỡ: chữ trong game đủ to, không cần phóng lên như RapidOCR
+        size = tuple(max(STEP, v) for v in whole((w * k, h * k)))
+        heat = self.spot(numbers(cv2.resize(img, size, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR))[None])
         return frames(heat[0, 0], h, w)
 
     def read(self, lines):

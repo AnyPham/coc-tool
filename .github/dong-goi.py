@@ -2,6 +2,7 @@
 
 Muốn thử ở máy mình thì ghi thay đổi vào git trước, rồi: .venv\\Scripts\\python .github\\dong-goi.py <thư mục chưa có>
 """
+import json
 import os
 import shutil
 import subprocess
@@ -20,7 +21,10 @@ OUT.mkdir(parents=True)
 subprocess.run(["git", "archive", "--format=zip", "-o", OUT / "ma.zip", "HEAD"], cwd=HERE, check=True)   # đúng những tệp có trên GitHub, không kèm bài thử
 shutil.unpack_archive(OUT / "ma.zip", BOX)
 (OUT / "ma.zip").unlink()
-(BOX / "so-ban.txt").write_text(os.environ.get("GITHUB_RUN_NUMBER", "0"))   # hiện trên tiêu đề cửa sổ, trùng với số trên trang tải
+new = json.loads((HERE / "coc" / "cac-ban.json").read_text("utf-8"))[0]
+(BOX / "so-ban.txt").write_text(str(new["so"]))   # hiện trên tiêu đề cửa sổ, trùng với số trên trang tải và trong app điện thoại
+(OUT / "moi.md").write_text("Có gì mới:\n" + "".join(f"- {line}\n" for line in new["moi"]) + "\nMáy tính: tải coc-tool.zip, giải nén ra rồi bấm đúp chay.bat (bản Trung là chay-trung.bat). "
+                            "Điện thoại Android: tải coc-tool.apk rồi mở lên cài.\n", "utf-8")
 
 # Python: bỏ phần dành cho lập trình viên và thư viện cài riêng của máy đang đóng gói
 drop = {BASE: {"Doc", "Tools", "include", "libs", "Scripts", "NEWS.txt"},

@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 *.tmp
 nhat-ky*.txt
+lich-su*/
 loi*.txt
 anh-dung*/
 man-la*.png

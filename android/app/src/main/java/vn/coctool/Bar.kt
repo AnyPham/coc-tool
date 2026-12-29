@@ -62,7 +62,7 @@ class Bar(private val home: Hands) {
         button.contentDescription = if (run != null) "Dừng tool" else "Chạy tool"
         button.setTextColor(if (run != null) Color.WHITE else Look.DARK)
         button.background = shape(if (run != null) Look.RED else Look.YELLOW, tall / 2f)
-        text.text = if (run != null) Run.last else Run.wish(home)
+        text.text = if (run != null) Run.last else Run.result.ifEmpty { Run.wish(home) }
         val awake = if (run != null) at.flags or LayoutParams.FLAG_KEEP_SCREEN_ON else at.flags and LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
         if (on && !shown) { at.flags = awake; shown = true; windows.addView(view, at) }
         else if (!on && shown) { shown = false; place = Rect(); windows.removeView(view) }

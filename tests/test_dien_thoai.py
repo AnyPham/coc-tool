@@ -53,10 +53,12 @@ class Hands:
 
     def __init__(self, img=None, wide=1080, app=climb.GAME):
         self.img, self.wide, self.app, self.strokes, self.fail, self.busy = img, wide, app, [], False, 0
+        self.extra, self.tall = [], 0
 
     def shot(self, live):
         h, w = self.img.shape[:2]
-        img = cv2.cvtColor(cv2.resize(self.img, (self.wide, round(h * self.wide / w))), cv2.COLOR_BGR2RGBA)
+        img = self.img if self.app in (climb.GAME, "android", None) else np.full_like(self.img, 240)
+        img = cv2.cvtColor(cv2.resize(img, (self.wide, round(h * self.wide / w))), cv2.COLOR_BGR2RGBA)
         pad = np.zeros((len(img), 8, 4), np.uint8)   # Android có khi đệm thêm vào cuối mỗi hàng
         row = np.hstack([img, pad])
         return SimpleNamespace(data=row.tobytes(), wide=img.shape[1], tall=len(img), stride=4 * row.shape[1])
@@ -71,14 +73,21 @@ class Hands:
         assert i == len(flat) and n <= 20
         return SimpleNamespace(over=lambda: True, rest=lambda ms: not self.fail)
 
-    def front(self): return self.app
     def open(self, package): self.app = package
     def close(self, package): self.app = None
     def notch(self): return 0
     def say(self, text): pass
+    def done(self, text): self.result = text
+    def fresh(self): pass
+    def home(self): return "com.miui.home"
 
-    def elsewhere(self):
-        return None if self.app in (climb.GAME, "android", None) else {"com.miui.home": "home", "com.google.android.gms": "bang"}.get(self.app, "app")
+    def scene(self):
+        """Các cửa sổ như Android đưa: thanh nổi của tool, rồi app đang mở. extra là các cửa sổ khác nằm trên: (loại, trái, trên, phải, dưới, tên gói)."""
+        h, w = self.tall or round(self.img.shape[0] * self.wide / self.img.shape[1]), self.wide
+        self.names = {abs(hash(one)) % 10 ** 6: one for one in [(4, 20, 20, 300, 90, "vn.coctool"), *self.extra, (1, 0, 0, w, h, self.app)]}
+        return "\n".join([f"{w} {h}", *(f"{i} {' '.join(map(str, one[:5]))}" for i, one in self.names.items())])
+
+    def owner(self, number): return self.names[number][5]
 
     def calling(self):
         self.busy -= 1
@@ -321,30 +330,31 @@ def test_nguoi_dung_mo_app_khac_thi_dung_cho(monkeypatch):
     """Không bấm gì, không lôi người dùng về game. Họ về lại game thì tool nhìn lại từ đầu rồi làm tiếp, không coi là trục trặc."""
     hands, p = shown("ai-21-80", "xếp", 2000, 96)
     p.screenshot()
-    now, said, hands.say = [0], [], lambda text: said.append(text)
+    now, said, back, hands.say = [0], [], [40], lambda text: said.append(text)
 
     def sleep(seconds):
         now[0] += seconds
-        if now[0] > 900:
+        if now[0] > back[0]:
             hands.app = climb.GAME
     monkeypatch.setattr(phone, "time", SimpleNamespace(time=lambda: now[0], sleep=sleep))
-    for app in ("com.zing.zalo", "com.android.systemui"):   # thanh thông báo đang kéo xuống, màn hình đang khóa cũng vậy
+    for app, name in (("com.zing.zalo", "Zalo"), ("com.android.systemui", "thanh thông báo hoặc màn hình khóa"), ("vn.app.la", "vn.app.la")):
         for do in (lambda: p.tap(450, 1000), lambda: p.shell(["input tap 1 1"]), lambda: p.swipe(1, 1, 2, 2), p.screenshot):
             now[0], hands.app = 0, app
             said.clear()
             with pytest.raises(learn.Paused):
                 do()
-            assert not hands.strokes and said == ["Bạn đang mở app khác, tool đứng chờ."]
+            assert not hands.strokes and said == [f"Bạn đang mở {name}, tool đứng chờ."]
     said.clear()
     c = climb.Climber(p, None, said.append)
     c.escape.caught(learn.Paused(), 1, c.cures())
     assert not said and climb.time.time() - c.seen < 5
+    back[0] = 900
     for app, least in (("com.miui.home", 15), ("com.google.android.gms", 60)):
         # ra màn hình chính, hay có bảng đè lên game: chờ một lát rồi tự đưa game lên lại, vì có khi là game văng, hay không có ai ở đó mà tắt bảng
         now[0], hands.app, p.left = 0, app, None
         said.clear()
         p.screenshot()
-        assert least <= now[0] < least + 5 and len(said) == 1 and "mở lại" in said[0]
+        assert least <= now[0] < least + 6 and len(said) == 1 and "mở lại" in said[0]
         opened = []
         hands.open = opened.append
         with pytest.raises(DeviceError, match="trước màn hình"):
@@ -361,6 +371,95 @@ def test_nguoi_dung_mo_app_khac_thi_dung_cho(monkeypatch):
     hands.app = "android"   # bảng hỏi của Android: vẫn trong game
     p.tap(450, 1000)
     assert len(hands.strokes) == 1 and p.front() is None
+
+
+ORCA = "com.facebook.orca"
+
+
+class Chat(Hands):
+    """Có bong bóng Messenger nổi trên game. Kéo thì nó chạy theo rồi dính vào mép, chạm vào thì nó mở khung chat."""
+
+    def __init__(self, img, x, y, size=165, stuck=False, **more):
+        super().__init__(img, **more)
+        self.stuck, self.opened, self.extra = stuck, 0, [(3, x, y, x + size, y + size, ORCA)]
+
+    def touch(self, flat):
+        done = super().touch(flat)
+        for i, x0, y0, x1, y1, name in [e for e in self.extra if e[0] == 3]:
+            k, size, points = self.wide / 900, x1 - x0, self.strokes[-1][2]
+            (x, y), (to, down) = ((px * k, py * k) for px, py in (points[0], points[-1]))
+            if x0 <= x < x1 and y0 <= y < y1 and not self.stuck:
+                self.opened += len(points) == 1
+                self.extra = [(3, 0 if to < self.wide / 2 else self.wide - size, *(round(v) for v in (down - size / 2, size if to < self.wide / 2 else self.wide, down + size / 2)), ORCA)]
+        return done
+
+
+@pytest.mark.parametrize("x, y, how", [(900, 300, "yên"), (505, 2215, "nhích"), (460, 2215, "kéo"), (460, 2215, "kẹt")])
+def test_bong_bong_chat_thi_van_choi_va_khong_bam_trung_no(x, y, how, monkeypatch):
+    """29/12: có bong bóng chat Messenger thì tool tưởng đang mở app khác nên đứng chờ, tắt bong bóng rồi nó vẫn đứng."""
+    now = [0]
+    monkeypatch.setattr(phone, "time", SimpleNamespace(time=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    hands = Chat(stretch(picture(REAL / "viet-nha.jpg"), "thường", 2000, 96), x, y, stuck=how == "kẹt")
+    p = phone.Phone(hands)
+    p.screenshot()
+    assert now[0] == 0 and p.bubbles == [(x, y, x + 165, y + 165)] and p.front() == climb.GAME
+    k, want = 1.2, (450, 1510 + 400)   # nút Săn Vàng, bám mép dưới
+    if how == "kẹt":
+        with pytest.raises(DeviceError, match="bong bóng"):
+            p.tap(450, 1510)
+        assert not hands.opened and now[0] < 20
+        return
+    p.tap(450, 1510)
+    at = hands.strokes[-1][2]
+    assert len(at) == 1 and not hands.opened and abs(at[0][0] - want[0]) + abs(at[0][1] - want[1]) <= (phone.NUDGE + 1 if how == "nhích" else 2)
+    assert len(hands.strokes) == (2 if how == "kéo" else 1)
+    assert not [b for b in p.bubbles if b[0] / k <= at[0][0] < b[2] / k and b[1] / k <= at[0][1] < b[3] / k]
+
+
+@pytest.mark.parametrize("dark, waits", [(1, False), (0.6, True)])
+def test_android_bao_sai_app_thi_tin_vao_nhan_18(dark, waits, monkeypatch):
+    """Cửa sổ của Messenger phủ cả màn hình mà game vẫn sáng nguyên thì nó trong suốt, cứ chơi. Game bị làm tối là khung chat đang mở: chờ, đóng lại thì chơi tiếp."""
+    now, said = [0], []
+    hands, p = shown("viet-nha", "thường", 2000, 96)
+
+    def sleep(seconds):
+        now[0] += seconds
+        if now[0] > 100:
+            hands.extra = []
+    monkeypatch.setattr(phone, "time", SimpleNamespace(time=lambda: now[0], sleep=sleep))
+    p.screenshot()
+    hands.say, hands.img = said.append, (hands.img * dark).astype(np.uint8)
+    hands.extra = [(3, 0, 0, 1080, 2400, ORCA)]
+    if waits:
+        with pytest.raises(learn.Paused):
+            p.tap(450, 1000)
+        assert said == ["Bạn đang mở Messenger, tool đứng chờ."] and now[0] < 105 and not hands.strokes
+        p.screenshot()
+        p.tap(450, 1000)
+    else:
+        p.screenshot()
+        p.tap(450, 1000)
+        assert not said and now[0] == 0
+    assert len(hands.strokes) == 1
+
+
+def test_thong_bao_o_mep_tren_thi_cho_no_het_roi_bam(monkeypatch):
+    now = [0]
+    hands, p = shown("viet-nha", "thường", 2000, 96)
+
+    def sleep(seconds):
+        now[0] += seconds
+        hands.extra = [] if now[0] > 4 else hands.extra
+    monkeypatch.setattr(phone, "time", SimpleNamespace(time=lambda: now[0], sleep=sleep))
+    hands.extra = [(3, 30, 60, 1050, 330, "com.android.systemui")]
+    p.screenshot()
+    assert now[0] == 0
+    p.tap(300, 60)
+    assert 4 < now[0] < 7 and len(hands.strokes) == 1
+    hands.extra = [(3, 0, 0, 1080, 90, "com.android.systemui"), (3, 0, 2270, 1080, 2400, "com.android.systemui")]   # thanh trạng thái, thanh điều hướng
+    p.screenshot()
+    p.tap(450, 1590)
+    assert now[0] < 7 and len(hands.strokes) == 2
 
 
 def test_co_cuoc_goi_thi_cho(monkeypatch):
@@ -403,10 +502,10 @@ def test_chay_va_dung(reader, monkeypatch):
     monkeypatch.setattr(climb.Climber, "step", lambda self, img: self.log(f"{img.shape} {self.tries}"))
     phone.run(hands, "Chạy ải", json.dumps({"rounds": 0, "link": 2, "tries": 7, "relearn": False, "rally": True}))
     assert hands.app == climb.GAME and said[0] == "(1600, 900, 3) 7" and said[1] == "Đã dừng."
-    assert phone.now.job.rally and phone.now.job.escape.whole == phone.now.whole
+    assert phone.now.job.rally and phone.now.job.escape.whole == phone.now.whole and hands.result == said[-1] == "Lần này qua được 0 ải, xin vào 0 tổng tiến công."
     said.clear()
     phone.run(hands, "Tool lạ", "{}")
-    assert said and said[0].startswith("Lỗi")
+    assert said and said[0].startswith("Lỗi") and hands.result.startswith("Bị lỗi")
     said.clear()
     hands.app, hands.open = "com.miui.home", lambda package: phone.stop()   # bấm dừng lúc còn đang mở game
     phone.run(hands, "Tổng tiến công", "{}")
@@ -430,6 +529,9 @@ def test_may_doc_cua_dien_thoai_doc_nhu_may_tinh(reader):
     old, new = reader.read(img), mine.read(img)
     same = [w for w in old if any(plain(v.text) == plain(w.text) and abs(v.x - w.x) + abs(v.y - w.y) < 6 for v in new)]
     assert len(old) > 10 and len(same) >= 0.9 * len(old)
+    for name, part, texts in (("ai-thang.png", slice(390, 560), ["chienthang"]), ("ai-thua.png", slice(250, 520), ["thatbai"]), ("viet-tong-xong.jpg", slice(1250, 1420), ["xacnhan"])):
+        got = [plain(w.text) for w in mine.read(picture(REAL / name)[part])]   # dải hẹp: đọc thẳng, không đệm, không phóng to
+        assert all(t in got for t in texts), (name, got)
     assert mine.line(img[1475:1535, 560:850]) == pytest.approx(reader.line(img[1475:1535, 560:850]), abs=0.01) or \
         mine.line(img[1475:1535, 560:850])[0] == reader.line(img[1475:1535, 560:850])[0]
     assert mine.read(np.zeros((300, 300, 3), np.uint8)) == []

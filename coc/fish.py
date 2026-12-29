@@ -17,8 +17,9 @@ import numpy as np
 
 from .ban import HERE, keys
 from .climb import CLOSE, GAME, SIZE, away, system_notice
+from .device import spread
 from .engine import Stop, green_button
-from .learn import CROSS, GO_ON, Escape
+from .learn import GO_ON, Escape, cross, glow
 from .vision import Word, find, picture, plain
 
 TITLE = "Câu Cá|Fishing"
@@ -79,16 +80,6 @@ def bar(img):
     if len(gold) < 10 or not 300 < cv2.countNonZero(red) < 1500:   # con trượt rộng chừng 52, che gần hết vùng vàng hẹp
         return None
     return 225 + np.average(np.arange(red.shape[1]), weights=red.sum(0)), 225 + int(gold[0]), 225 + int(gold[-1])
-
-
-def glow(img):
-    """Độ sáng ở chỗ nút X dưới đáy."""
-    return np.median(img[1525:1557, 436:468].max(2))
-
-
-def cross(img):
-    """Nút X dưới đáy đang bấm được."""
-    return glow(img) > 200 and cv2.matchTemplate(img[1480:1600, 380:520], CROSS, cv2.TM_CCOEFF_NORMED).max() > 0.7
 
 
 def dark(img):
@@ -572,7 +563,6 @@ class Fisher:
             at = self.leave(img, now)
         elif self.label(img, (735, 1535, 880, 1582), "Trại|Camp"):
             at = self.entrance(img)
-            self.device.window = self.looked % 3   # điện thoại màn dài: lần sau nhìn khúc khác, xem long.py
         elif self.label(img, (735, 1535, 880, 1582), "Pinball"):
             at = PINBALL
         elif self.label(img, (200, 1452, 460, 1502), "Triển Khai"):   # màn xếp đội hình
@@ -601,21 +591,22 @@ class Fisher:
 
     def entrance(self, img):
         """Ô sự kiện câu cá ở cột bên phải màn Pinball: tìm hình con cá, không thấy thì tìm bong bóng ghi số cần ở góc trên bên phải."""
-        _, score, _, (_, y) = max((cv2.minMaxLoc(cv2.matchTemplate(img[180:1200, 700:900], tile, cv2.TM_CCOEFF_NORMED)) for tile in TILES),
+        page, _, low, pin = spread(self.device, img)
+        _, score, _, (_, y) = max((cv2.minMaxLoc(cv2.matchTemplate(page[180:1200 + low, 700:900], tile, cv2.TM_CCOEFF_NORMED)) for tile in TILES),
                                   key=lambda found: found[1])
         if score > 0.7:
             spots = [y + 250]
-            words = self.reader.read(img[y + 190:y + 340, 700:900])
+            words = self.reader.read(page[y + 190:y + 340, 700:900])
             if find(words, "Lập Đội|Team Up") and self.early(words):
                 return None
         else:
-            words = self.reader.read(img[180:900, 700:900])
+            words = self.reader.read(page[180:900 + low, 700:900])
             spots = [int(w.y) + 236 for w in words if w.x > 140 and re.fullmatch(r"\d[\d.,]*[KkMm]?", w.text.strip())]
         spots = [y for y in spots if all(abs(y - t) > 60 for t in self.tried)]
         self.looked += 1
         if spots:
             self.tried.append(spots[0])
-            return 818, spots[0]
+            return 818, spots[0], *pin
         if self.looked > 6:
             raise Stop("chưa vào được Cuộc Thi Câu Cá. Bạn mở sự kiện lên, game đòi lập đội thì lập đội trước, rồi bấm Bắt đầu.")
         return None

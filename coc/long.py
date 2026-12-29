@@ -11,10 +11,10 @@ import cv2
 import numpy as np
 
 from .ban import HERE
-from .climb import green
 from .device import BADGE
 from .fish import button
-from .rally import board, chatting
+from .learn import glow
+from .rally import bars, board, chatting
 from .vision import picture
 
 WIDE, TALL = 900, 1600
@@ -31,6 +31,12 @@ def notch(img):
     thin = cv2.subtract(area, cv2.morphologyEx(area, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)))
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(thin, LABEL, cv2.TM_CCOEFF_NORMED))
     return max(0, y - 35) if score > 0.5 and abs(x - 26) < 5 else None
+
+
+def bare(img):
+    """Nhãn 18+ của game đang hiện sáng nguyên: game nằm trên cùng. Có bảng của app khác trùm lên thì nhãn tối đi hay mất hẳn."""
+    down = notch(img)
+    return down is not None and np.percentile(img[95 + down:165 + down, 636:705], 97) > 215
 
 
 def lit(img, spots, down):
@@ -77,19 +83,20 @@ class View:
         return k * x + dx, k * y + dy
 
 
-class Long:
-    """window là khúc giữa của lần nhìn tới lấy ở đâu: 0 là theo bảng nổi, 1 là theo mép trên, 2 là theo mép dưới."""
+FLAT = View((0, 10 ** 6, 0, WIDE, 1, 0, 0))   # không ghép gì
 
+
+class Long:
     def __init__(self, top=0):
-        self.top, self.window = top, 0
+        self.top = top
         self.img = self.view = self.usual = None
 
     def look(self, img, fold=True):
         """Khuôn 900x1600 của ảnh img rộng 900. fold=False thì giữ nguyên ảnh dài, cho tool tự tìm chữ như Tìm cổ vật."""
         seen = notch(img)
         self.top = self.top if seen is None else seen
-        self.img, self.usual, self.window = img, self.choose(img), 0
-        self.view = self.usual if fold else View((0, len(img), 0, WIDE, 1, 0, 0))
+        self.img, self.usual = img, self.choose(img)
+        self.view = self.usual if fold else FLAT
         return self.view.fold(img) if fold else img
 
     def choose(self, img):
@@ -113,11 +120,16 @@ class Long:
             return chat
         if 200 < (board(img[low:]) or 0) < 380:
             return View(part(0, TALL, low))
-        if green(img[mid:], 1290, 1375, 280, 620) > 0.4 > green(img[mid:], 1290, 1375, 20, 220):   # bảng nổi cao, nút xanh ở giữa; cả hàng đều xanh là bãi cỏ
+        # Bảng nổi cao, nút xanh ở giữa. Đất của bản đồ Săn Vàng cũng xanh lá, nhưng bản đồ thì nút X dưới đáy đang sáng.
+        if glow(img[low:]) < 110 and bars(img[mid + 1250:mid + 1420], ((290, 330), (570, 610)), 130):
             return View(part(0, 80, top), part(80, 1480, mid), part(1480, TALL, low))
         time = pill(img)
-        return View(part(0, 100, top), part(100, 1150, (mid, top, low)[self.window]), part(1150, TALL, low),
+        return View(part(0, 100, top), part(100, 1150, mid), part(1150, TALL, low),
                     *([] if time is None else [part(690, 840, time - 741)]))
+
+    def flat(self):
+        """Màn dài vừa nhìn, chưa ghép (xem device.spread). Bản đồ thì phóng to theo bề cao, còn thẻ, dấu và nút trên đó vẫn cỡ cũ."""
+        return self.img, self.top, len(self.img) - TALL, (FLAT,)
 
     def whole(self):
         """Trọn màn hình vừa nhìn, thu nhỏ cho lọt khuôn: gặp màn lạ thì không biết ghép kiểu nào."""

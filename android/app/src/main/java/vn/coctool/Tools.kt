@@ -15,11 +15,12 @@ class Tool(val name: String, val hint: String, val numbers: List<Count>, val swi
     }
 }
 
-/** Danh sách tool gom từ coc/tools.py lúc dựng app, nên thêm tool ở đó là app có theo. */
+/** Danh sách tool gom từ coc/tools.py lúc dựng app hay lúc làm bản vá, nên thêm tool ở đó là app có theo. */
 object Tools {
-    private var list: List<Tool>? = null
+    @Volatile private var list: List<Tool>? = null
+    fun forget() { list = null }
 
-    fun all(context: Context) = list ?: JSONArray(context.assets.open("tools.json").reader().readText()).let { a ->
+    fun all(context: Context) = list ?: JSONArray(Brain.text(context, "tools.json")).let { a ->
         fun <T> JSONArray.each(make: (JSONArray) -> T) = (0 until length()).map { make(getJSONArray(it)) }
         (0 until a.length()).map { a.getJSONObject(it) }.map { t ->
             Tool(t.getString("name"), t.getString("hint"),
@@ -37,6 +38,7 @@ class Saved(context: Context) {
     fun on(t: Tool, s: Toggle) = p.getBoolean("${t.name}/${s.key}", s.start)
     fun set(t: Tool, s: Toggle, v: Boolean) = p.edit().putBoolean("${t.name}/${s.key}", v).apply()
     var recent get() = p.getString("gan-day", "")!!; set(v) = p.edit().putString("gan-day", v).apply()
+    var offered get() = p.getInt("da-moi", 0); set(v) = p.edit().putInt("da-moi", v).apply()   // đã hiện bảng báo tới bản số mấy
     var warned get() = p.getBoolean("da-dan", false); set(v) = p.edit().putBoolean("da-dan", v).apply()
 
     fun values(t: Tool) = JSONObject().apply {

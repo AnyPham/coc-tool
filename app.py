@@ -26,6 +26,8 @@ DARK = "#2b2100"   # chữ trên nền vàng
 NO_DEVICE = "Chưa thấy giả lập"
 LOCKS = Path(tempfile.gettempdir())
 LOG = Path(__file__).parent / f"nhat-ky{MARK}.txt"   # chép lại những gì hiện trong ô nhật ký, mỗi lần bấm Bắt đầu là ghi mới
+PAST = Path(__file__).parent / f"lich-su{MARK}"      # nhật ký của các lần chạy trước, mỗi lần một tệp, để xem lại lỗi xảy ra lúc nào
+KEEP, NOW = 60, "Lần này"
 
 
 @contextmanager
@@ -50,6 +52,7 @@ class App(ctk.CTk):
         self.minsize(620, 540)
         self.logs, self.thread, self.runner, self.halt, self.reader = queue.Queue(), None, None, False, None
         self.found = None   # LDPlayer vừa được tự chỉnh xong, chờ ghi lên ô chọn
+        self.file, self.past = None, {}   # tệp nhật ký của lần này; các lần trước: {tên hiện trên ô chọn: tệp}
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
@@ -84,8 +87,14 @@ class App(ctk.CTk):
                                       state="disabled", command=self.stop)
         self.stop_btn.pack(side="left", expand=True, fill="x", padx=(5, 0))
 
-        self.out = ctk.CTkTextbox(self.main, fg_color=CARD, border_color=LINE, border_width=1, wrap="word", state="disabled")
-        self.out.pack(fill="both", expand=True, padx=14, pady=6)
+        row = ctk.CTkFrame(self.main, fg_color="transparent")
+        row.pack(fill="x", padx=14, pady=(4, 0))
+        ctk.CTkLabel(row, text="Nhật ký").pack(side="left")
+        self.pick = ctk.CTkOptionMenu(row, values=[NOW], width=250, height=26, fg_color=LINE, button_color=LINE, button_hover_color=LINE, command=self.show)
+        self.pick.pack(side="right")
+        self.out, self.old = (ctk.CTkTextbox(self.main, fg_color=CARD, border_color=LINE, border_width=1, wrap="word", state="disabled") for _ in range(2))
+        self.out.pack(fill="both", expand=True, padx=14, pady=(4, 6))
+        self.look_back()
 
         self.choose(next(t for t in TOOLS if not TRUNG or t.name in CHECKED))   # bản Trung có tool còn khóa, đừng mở sẵn tool đó
         self.look()
@@ -142,11 +151,33 @@ class App(ctk.CTk):
         self.out.insert("end", text)
         self.out.see("end")
         self.out.configure(state="disabled")
-        try:
-            with LOG.open(mode, encoding="utf-8") as f:
-                f.write(text)
-        except OSError:   # tệp đang bị chương trình khác giữ thì thôi
-            pass
+        for path in filter(None, (LOG, self.file)):
+            try:
+                with path.open(mode, encoding="utf-8") as f:
+                    f.write(text)
+            except OSError:   # tệp đang bị chương trình khác giữ thì thôi
+                pass
+
+    def look_back(self):
+        """Bày các lần chạy trước lên ô chọn, mới nhất đứng đầu. Quá KEEP lần thì bỏ lần cũ nhất."""
+        files = sorted(PAST.glob("*.txt"), reverse=True)
+        for path in files[KEEP:]:
+            path.unlink(missing_ok=True)
+        self.past = {f"{p.name[9:11]}:{p.name[11:13]}:{p.name[13:15]} {p.name[6:8]}/{p.name[4:6]}  {p.stem[16:]}": p for p in files[:KEEP] if p != self.file}
+        self.pick.configure(values=[NOW, *self.past])
+
+    def show(self, name):
+        """Xem nhật ký của lần chạy đã chọn. Lần này thì là ô đang chạy."""
+        path = self.past.get(name)
+        box, other = (self.old, self.out) if path else (self.out, self.old)
+        if path:
+            self.old.configure(state="normal")
+            self.old.delete("1.0", "end")
+            self.old.insert("end", path.read_text("utf-8", "replace") if path.exists() else "Không còn tệp này.")
+            self.old.see("end")
+            self.old.configure(state="disabled")
+        other.pack_forget()
+        box.pack(fill="both", expand=True, padx=14, pady=(4, 6))
 
     def refresh(self):
         """Chọn sẵn giả lập có game của bản này, vì có khi hai giả lập cùng mở, mỗi máy chơi một bản. Không có thì trả về lý do."""
@@ -178,6 +209,11 @@ class App(ctk.CTk):
         self.start_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
         self.runner, self.halt = None, False
+        PAST.mkdir(exist_ok=True)
+        self.file = PAST / f"{time.strftime('%Y%m%d-%H%M%S')} {self.tool.name}.txt"
+        self.look_back()
+        self.pick.set(NOW)
+        self.show(NOW)
         self.say(f"--- {self.tool.name} ---", "w")
         self.thread = threading.Thread(target=self.work, args=(self.tool, None if why else self.device.get(), values), daemon=True)
         self.thread.start()
@@ -221,6 +257,10 @@ class App(ctk.CTk):
 
     def close(self):
         self.stop()
+        if self.thread:   # chờ một chút cho tool chốt kết quả vào nhật ký
+            self.thread.join(3)
+            while not self.logs.empty():
+                self.say(self.logs.get())
         self.destroy()
 
 

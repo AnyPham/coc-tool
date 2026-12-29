@@ -114,6 +114,7 @@ class Runner:
         self.protect = protect
         self.records, self.fresh, self.reading, self.scrolls = None, False, {}, 0
         self.bag, self.seen, self.taken, self.tries = {}, None, None, 0
+        self.broken = {}   # mọi món phá kỷ lục đã nhặt được từ lúc bấm Bắt đầu
         self.guard = "chạy giữa chừng, không biết trong túi có gì" if protect else None
 
     def stop(self):
@@ -151,6 +152,11 @@ class Runner:
             self.log(f"Dừng: {e}")
             if self.img is not None:
                 self.log(f"Ảnh lúc dừng: {self.save_shot('dung')}")
+        self.log(self.summary())
+
+    def summary(self):
+        new = ", ".join(f"{name} {value}" for name, value in self.broken.items())
+        return f"Lần này đi xong {self.done} lượt, " + (f"nhặt được {len(self.broken)} cổ vật phá kỷ lục: {new}." if new else "chưa có cổ vật nào phá kỷ lục.")
 
     def save_shot(self, name):
         """Lưu ảnh đang xem. Chỉ giữ ảnh mới nhất, ảnh cũ xóa luôn cho khỏi tốn chỗ."""
@@ -305,7 +311,7 @@ class Runner:
         if self.records is None:
             self.log(f"Nhặt {name} {value} (chưa có bộ sưu tập để so)")
         elif value > max(old, self.bag.get(name, 0)):
-            self.bag[name] = value
+            self.bag[name] = self.broken[name] = value
             self.guard = ", ".join(f"{n} {v} (cũ {self.records.get(n, 0)})" for n, v in self.bag.items())
             self.log(f"Kỷ lục mới: {name} {value}, cũ {old}. Gặp Zobo sẽ rút lui.")
         else:

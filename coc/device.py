@@ -35,6 +35,13 @@ def beside(x, y):
     return min(spots, key=lambda p: abs(p[0] - x) + abs(p[1] - y)) if on_badge(x, y) else (x, y)
 
 
+def spread(device, img):
+    """Cả màn hình vừa nhìn, cho thứ có thể nằm ở bất cứ đâu như thẻ trên bản đồ: (ảnh, mép trên chừa bao nhiêu điểm, mép dưới dôi ra bao nhiêu,
+    phải kèm gì vào chỗ bấm). Giả lập thì là chính ảnh đó, điện thoại màn dài thì là ảnh dài chưa ghép (xem long.py)."""
+    flat = getattr(device, "flat", None)
+    return flat() if flat else (img, 0, 0, ())
+
+
 class DeviceError(Exception):
     pass
 

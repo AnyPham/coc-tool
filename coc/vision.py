@@ -37,12 +37,15 @@ class Reader:
         if not ocr:
             from rapidocr_onnxruntime import RapidOCR
             ocr = RapidOCR(intra_op_num_threads=3, inter_op_num_threads=1)   # dùng hết nhân cũng không nhanh hơn, chỉ nặng máy
+            self.pad = True
         self.ocr = ocr
 
+    pad = False
+
     def read(self, img):
-        # Máy đọc tự phóng cạnh ngắn lên 736 nên một dải hẹp lại đọc lâu hơn cả màn hình: đệm đen cho đủ cạnh.
+        # RapidOCR tự phóng cạnh ngắn lên 736 nên một dải hẹp lại đọc lâu hơn cả màn hình: đệm đen cho đủ cạnh.
         h, w = img.shape[:2]
-        if min(h, w) < 400:
+        if self.pad and min(h, w) < 400:
             img = cv2.copyMakeBorder(img, 0, max(0, 736 - h), 0, max(0, 736 - w), cv2.BORDER_CONSTANT)
         result, _ = self.ocr(img, use_cls=False)  # chữ trong game luôn thẳng, khỏi dò xoay
         words = []

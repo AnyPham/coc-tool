@@ -5,8 +5,11 @@ hands là dịch vụ Trợ năng của app (Hands.kt), nó làm thay cho ADB:
   touch(nét)       : vẽ các nét lên màn hình, trả về vật có over() và rest(mili giây)
   think(tên, số, cỡ): chạy một mô hình đọc chữ
   calling()        : đang có cuộc gọi
-  elsewhere()      : "app" là người dùng đang mở app khác, "home" là đang ở màn hình chính của máy, "bang" là có bảng gì đó đè lên game
-  front(), open(gói), close(gói), notch(), letters(), say(chữ)
+  scene()          : dòng đầu là rộng, cao của màn hình, mỗi dòng sau là một cửa sổ đang mở, cái trên cùng trước: số hiệu, loại, trái, trên, phải, dưới
+  owner(số hiệu)   : cửa sổ đó của app nào, None nếu Android không nói
+  fresh()          : bắt Android đếm lại các cửa sổ, đừng đưa cái nó nhớ sẵn
+  home(), open(gói), close(gói), notch(), letters()
+  say(chữ), done(chữ) : một dòng nhật ký; kết quả của cả lần chạy
 """
 import json
 import re
@@ -18,7 +21,7 @@ import numpy as np
 from .ban import GAME
 from .device import DeviceError, beside
 from .learn import Paused
-from .long import TALL, WIDE, Long
+from .long import TALL, WIDE, Long, bare
 from .ocr import Ocr
 from .tools import TOOLS
 from .vision import Reader
@@ -27,6 +30,11 @@ TAP, GAP, BEND = 40, 30, 260   # mili giây: một cú bấm, nghỉ giữa hai 
 MOST = 18                      # Android cho mỗi lượt nhiều nhất 20 nét
 PATIENCE = {"home": 15, "bang": 60}   # ra màn hình chính của máy hay bị bảng gì đó đè lên game quá chừng này giây thì tool đưa game lên lại
 EDGE = 6                       # đừng chạm sát mép màn hình hơn thế, kẻo thành cử chỉ của Android
+WALL, WHOLE = 0.25, 0.9        # cửa sổ chiếm chưa tới một phần tư màn hình là bong bóng chat hay thứ gì nhỏ nổi trên game; hơn chín phần mười là cả một app
+NUDGE = 40                     # nút bị bong bóng che thì nhích ra tối đa chừng này điểm (ảnh rộng 900), xa hơn là trượt nút
+ASKING = {"com.google.android.gms", "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.lbe.security.miui"}   # app của máy chỉ hiện ra để hỏi, có khi chiếm cả màn hình
+NAMES = {"com.facebook.orca": "Messenger", "com.facebook.katana": "Facebook", "com.zing.zalo": "Zalo", "com.google.android.youtube": "YouTube",
+         "com.android.systemui": "thanh thông báo hoặc màn hình khóa", "com.android.settings": "Cài đặt", "vn.coctool": "COC Tool"}
 
 
 class Press:
@@ -52,6 +60,9 @@ class Phone:
         self.stopped, self.job = False, None
         self.left = None       # ra khỏi game từ lúc nào
         self.lost = 0          # mấy lần liền đưa game lên trước mà không được
+        self.owners = {}       # số hiệu cửa sổ: tên gói
+        self.bubbles = []      # chỗ của các thứ nhỏ nổi trên game: (trái, trên, phải, dưới), điểm của màn hình thật
+        self.kept = -9, None   # ảnh vừa chụp để xem game có bị che không: (lúc nào, ảnh)
 
     def stop(self):
         self.stopped = True
@@ -59,25 +70,51 @@ class Phone:
             self.job.stop()
 
     # ---- nhìn ----
-    @property
-    def window(self):
-        return self.long.window
-
-    @window.setter
-    def window(self, value):
-        self.long.window = value
-
     def busy(self):
         """Người dùng đang bận dùng điện thoại: lời báo, None nếu đang ở trong game."""
         if self.hands.calling():
             return "Đang có cuộc gọi, tool đứng chờ."
-        place = self.hands.elsewhere()
+        name, place = self.scene()
+        if place and self.visible():
+            place = None
         if place not in PATIENCE:
             self.left = None
-            return "Bạn đang mở app khác, tool đứng chờ." if place else None
+            return f"Bạn đang mở {NAMES.get(name, name)}, tool đứng chờ." if place else None
         self.left = self.left or time.time()   # có khi là game văng, hay máy hiện bảng mà không có ai ở đó, nên không chờ mãi
         if time.time() - self.left < PATIENCE[place]:
             return "Bạn vừa ra khỏi game, lát nữa tool mở lại. Muốn nghỉ thì bấm nút đỏ."
+
+    def scene(self):
+        """App đang nằm trên cùng: (tên gói, None nếu đó là game hay không rõ, còn lại là "home", "bang", "app"). Nhớ luôn chỗ các bong bóng.
+        Không hỏi cửa sổ nào đang nhận phím: có bong bóng chat thì Android trả lời sai, tắt bong bóng rồi vẫn sai."""
+        size, *rows = self.hands.scene().splitlines()
+        (wide, tall), self.bubbles = map(int, size.split()), []
+        for number, kind, x0, y0, x1, y1 in (map(int, row.split()) for row in rows):
+            if kind not in (1, 3):   # bàn phím, thanh nổi của tool
+                continue
+            share = (x1 - x0) * (y1 - y0) / (wide * tall)
+            if share < WALL:
+                bar = x1 - x0 > 0.8 * wide and (y1 - y0 < 0.04 * tall or y0 > tall / 2)   # thanh trạng thái, thanh điều hướng của máy
+                if not bar and (kind == 3 or self.owner(number) not in (GAME, None)):
+                    self.bubbles.append((x0, y0, x1, y1))
+            elif name := self.owner(number):
+                return name, None if name in (GAME, "android") else "home" if name == self.hands.home() or "launcher" in name else \
+                    "bang" if name in ASKING or share < WHOLE else "app"
+        return None, None
+
+    def owner(self, number):
+        """Cửa sổ số number của app nào. Hỏi Android thì có khi phải chờ app đó trả lời, nên biết rồi thì nhớ."""
+        name = self.owners.get(number) or self.hands.owner(number)
+        if name:
+            self.owners[number] = name
+        return name
+
+    def visible(self):
+        """Android nói có app khác nằm trên game: chụp thử, nhãn 18+ của game còn sáng nguyên thì đó chỉ là thứ trong suốt, cứ chơi tiếp."""
+        if not 0 <= time.time() - self.kept[0] < 1:
+            self.kept = time.time(), self.picture()
+        raw = self.kept[1]
+        return raw is not None and raw.shape[0] > raw.shape[1] and bare(self.small(raw))
 
     def wait(self):
         begin, told = time.time(), None
@@ -85,17 +122,23 @@ class Phone:
             if why != told and time.time() - begin > 3:   # game vừa mở thì app cũ còn ở trước màn hình một chút
                 self.hands.say(why)
                 told = why
-            time.sleep(1)
+            time.sleep(1 if time.time() - begin < 30 else 3)
+            self.hands.fresh()
         if told and not self.left and not self.stopped:
             raise Paused
 
+    def picture(self):
+        shot = self.hands.shot(self.live)
+        return shot and np.frombuffer(shot.data, np.uint8).reshape(shot.tall, shot.stride)[:, :4 * shot.wide].reshape(shot.tall, shot.wide, 4)
+
     def raw(self):
         """Màn hình thật, đủ nét."""
+        begin = time.time()
         self.wait()
-        shot = self.hands.shot(self.live)
-        if not shot:
+        raw = self.kept[1] if self.kept[0] > begin else self.picture()
+        if raw is None:
             raise DeviceError("Không chụp được màn hình.")
-        return np.frombuffer(shot.data, np.uint8).reshape(shot.tall, shot.stride)[:, :4 * shot.wide].reshape(shot.tall, shot.wide, 4)
+        return raw
 
     def small(self, raw):
         """Thu ảnh về rộng 900."""
@@ -115,6 +158,9 @@ class Phone:
         img = self.small(raw)
         self.long.top = self.long.top or round(self.hands.notch() / self.k)
         return self.long.look(img, self.fold)
+
+    def flat(self):
+        return self.long.flat()
 
     def whole(self, img):
         """Trọn màn hình vừa chụp, để gỡ màn lạ."""
@@ -141,6 +187,11 @@ class Phone:
 
     def touch(self, strokes, wait=True):
         """strokes: [[lúc bắt đầu, dài bao lâu, x, y, x, y...]], mili giây và điểm của màn hình thật."""
+        for stroke in strokes if self.bubbles else ():
+            stroke[2:4] = self.dodge(*stroke[2:4])
+        return self.draw(strokes, wait)
+
+    def draw(self, strokes, wait=True):
         first = strokes[0][0]
         flat = [len(strokes)]
         for start, last, *spots in strokes:
@@ -150,6 +201,28 @@ class Phone:
             return Press(done)
         if not done.rest(round(strokes[-1][0] - first + strokes[-1][1] + 3000)):
             raise DeviceError("Android không nhận cú bấm.")   # hay gặp nhất là người dùng đang chạm vào màn hình
+
+    def dodge(self, x, y):
+        """Chỗ sắp chạm có bong bóng chat che: nhích ra sát mép nó, phải nhích xa quá thì kéo nó đi chỗ khác. Chạm trúng bong bóng là mở khung chat."""
+        h, w = self.size
+        for turn in range(12):
+            box = next((b for b in self.bubbles if b[0] - 5 < x < b[2] + 5 and b[1] - 5 < y < b[3] + 5), None)
+            if not box:
+                return x, y
+            x0, y0, x1, y1 = box
+            spots = [p for p in ((x0 - 9, y), (x1 + 9, y), (x, y0 - 9), (x, y1 + 9)) if 0 < p[0] < w and 0 < p[1] < h]
+            near = min(spots, key=lambda p: abs(p[0] - x) + abs(p[1] - y))
+            if abs(near[0] - x) + abs(near[1] - y) <= NUDGE * self.k:
+                x, y = near
+            elif x1 - x0 < 0.8 * w and turn < 4:   # sang mép trái, ngang chỗ game không có nút nào
+                to = h * (0.33 if abs(y0 + y1 - 0.66 * h) > 0.2 * h else 0.5)
+                self.draw([[0, 600, (x0 + x1) / 2, (y0 + y1) / 2, max((x1 - x0) / 2, 2 * EDGE), to]])
+                time.sleep(1)
+                self.scene()
+            else:   # thông báo mới hiện ở mép trên thì vài giây là hết
+                time.sleep(1)
+                self.scene()
+        raise DeviceError("có bong bóng chat hay thông báo che mất nút cần bấm.")
 
     def shell(self, steps):
         """Làm liền mấy thao tác viết theo lệnh input của Android, chỉ khi game đang mở trước màn hình."""
@@ -185,17 +258,17 @@ class Phone:
             self.touch(part)
         time.sleep(max(0, begin + now / 1000 - time.time()))
 
-    def press(self, x, y, wait):
-        """Bấm điểm (x, y) của ảnh vừa nhìn, tránh nhãn 18+."""
-        x, y = self.long.view.real(x, y)
+    def press(self, x, y, wait, view=None):
+        """Bấm điểm (x, y) của ảnh vừa nhìn, tránh nhãn 18+. Điểm lấy từ flat() thì kèm view của nó."""
+        x, y = (view or self.long.view).real(x, y)
         x, y = beside(x, y - self.long.top)
         x, y = (x + self.wide) * self.k, (y + self.long.top) * self.k
         h, w = self.size
         return self.touch([[0, TAP, min(max(x, EDGE), w - EDGE), min(max(y, EDGE), h - EDGE)]], wait)
 
-    def tap(self, x, y):
+    def tap(self, x, y, view=None):
         self.shell([])
-        self.press(x, y, True)
+        self.press(x, y, True, view)
 
     def hit(self, x, y):
         """Bấm ngay, khỏi hỏi app nào đang mở, không chờ bấm xong."""
@@ -210,8 +283,8 @@ class Phone:
     # ---- app ----
     def front(self):
         """Tên gói của app đang mở trên màn hình, None nếu chưa rõ. Bảng hỏi của Android ("android") hiện đè lên game thì vẫn là đang ở trong game."""
-        name = self.hands.front()
-        return None if name == "android" else name
+        name, place = self.scene()
+        return GAME if place and self.visible() else None if name == "android" else name
 
     def open(self, package):
         """Mở game. Không biết được nó có còn chạy ngầm không, nên coi như mở lại từ đầu."""
@@ -249,8 +322,10 @@ def run(hands, name, values):
             hands.say("Đã dừng.")
         else:
             job.run()
+            hands.done(job.summary())
     except Exception as e:
         hands.say(f"Lỗi: {e}")
+        hands.done(f"Bị lỗi: {e}")
 
 
 def stop():

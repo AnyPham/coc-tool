@@ -71,17 +71,17 @@ def test_chi_xem_khong_bam(tmp_path):
 def test_du_so_luot(tmp_path):
     a, b = [Word("Nhận thưởng", 5, 5)], [Word("Bắt đầu", 9, 9)]
     taps, logs = play([a, b, a, b, a], tmp_path, rounds=2)
-    assert taps == [(5, 5), (9, 9), (5, 5)] and "đủ số lượt" in logs[-2]
+    assert taps == [(5, 5), (9, 9), (5, 5)] and "đủ số lượt" in logs[-3]
 
 
 def test_man_hinh_la_thi_dung(tmp_path):
     taps, logs = play([[Word("Sự kiện mới", 1, 1)]], tmp_path)
-    assert taps == [] and "màn hình lạ, chưa biết" in logs[-2]
+    assert taps == [] and "màn hình lạ, chưa biết" in logs[-3]
 
 
 def test_bam_mai_khong_doi_thi_dung(tmp_path):
     taps, logs = play([[Word("Bắt đầu", 9, 9)]], tmp_path)
-    assert len(taps) == 8 and "không đổi" in logs[-2]
+    assert len(taps) == 8 and "không đổi" in logs[-3]
 
 
 def test_khong_bam_nut_ton_tien(tmp_path):

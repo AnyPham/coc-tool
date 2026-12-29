@@ -63,6 +63,16 @@ class Trouble(Exception):
 
 
 # ---- nhìn ----
+def glow(img):
+    """Độ sáng ở chỗ nút X dưới đáy."""
+    return np.median(img[1525:1557, 436:468].max(2))
+
+
+def cross(img):
+    """Nút X dưới đáy đang bấm được."""
+    return glow(img) > 200 and cv2.matchTemplate(img[1480:1600, 380:520], CROSS, cv2.TM_CCOEFF_NORMED).max() > 0.7
+
+
 def spot(img, mark, rows, least):
     """Chỗ có hình mark trong khoảng hàng rows, to nhỏ hơn một chút cũng nhận, None nếu không có.
 

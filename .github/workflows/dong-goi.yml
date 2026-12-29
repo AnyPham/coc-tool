@@ -26,7 +26,8 @@ jobs:
         run: |
           # App điện thoại dựng sẵn ở nhánh apk, xem android/dua-len.sh
           if git fetch -q --depth 1 origin apk; then git archive FETCH_HEAD | tar x -C ra; cat ra/coc-tool.apk.* > ra/coc-tool.apk; rm ra/coc-tool.apk.*; fi
-          gh release create "ban-${{ github.run_number }}" ra/coc-tool.* --latest --target "$GITHUB_SHA" --title "Bản ${{ github.run_number }}" \
-            --notes "Máy tính: tải coc-tool.zip, giải nén ra rồi bấm đúp chay.bat (bản Trung là chay-trung.bat). Điện thoại Android: tải coc-tool.apk rồi mở lên cài."
+          N=$(cat ra/coc-tool/so-ban.txt)
+          gh release delete "ban-$N" --cleanup-tag --yes || true   # sửa thêm mà chưa lên số thì thay bản cùng số
+          gh release create "ban-$N" ra/coc-tool.* --latest --target "$GITHUB_SHA" --title "Bản $N" --notes-file ra/moi.md
           # chỉ giữ 3 bản gần nhất
           gh release list --limit 50 --json tagName --jq '.[3:][].tagName' | while read -r t; do gh release delete "$t" --cleanup-tag --yes; done

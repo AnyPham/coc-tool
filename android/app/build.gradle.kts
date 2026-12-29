@@ -3,6 +3,7 @@ import java.util.Properties
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("com.chaquo.python") }
 
 val game = project.findProperty("game") ?: "com.farlightgames.pgame.gp.vn"   // -Pgame=... để thử với game giả
+val va = project.findProperty("va") ?: "https://raw.githubusercontent.com/AnyPham/coc-tool/"   // -Pva=http://127.0.0.1:8000/ để thử bản vá để ở máy này
 val here = Properties().apply { rootProject.file("local.properties").inputStream().use(::load) }
 
 android {
@@ -12,10 +13,12 @@ android {
         applicationId = "vn.coctool"
         minSdk = 30   // từ Android 11 dịch vụ Trợ năng mới chụp được màn hình
         targetSdk = 35   // thấp hơn Android đang dùng quá 2 bậc thì Play Protect cảnh báo lúc cài
-        versionCode = 14
-        versionName = "1.4"
+        versionCode = 15   // chỉ tăng khi phần Kotlin đổi, và phải bằng số bản mới nhất trong coc/cac-ban.json; phần Python thì có bản vá
+        versionName = "1.5"
         buildConfigField("String", "GAME", "\"$game\"")
+        buildConfigField("String", "VA", "\"$va\"")
         manifestPlaceholders["game"] = game
+        manifestPlaceholders["clear"] = "$va".startsWith("http:")
         ndk { abiFilters += if (project.hasProperty("phone")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64") }
     }
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }

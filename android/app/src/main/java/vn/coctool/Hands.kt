@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorSpace
 import android.graphics.Path
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -12,11 +14,14 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 const val GAME = BuildConfig.GAME
 
@@ -37,9 +42,6 @@ class Touch {
     fun rest(ms: Long) = done.await(ms, TimeUnit.MILLISECONDS) && good
 }
 
-/** Mấy app của máy chỉ hiện ra để hỏi quyền, hỏi đăng nhập: có khi bảng hỏi chiếm cả màn hình nên phải nhận bằng tên. */
-private val ASKING = setOf("com.google.android.gms", "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.lbe.security.miui")
-
 /** Dịch vụ Trợ năng: mắt và tay của tool. Phần chơi nằm ở coc/phone.py, nó gọi các hàm dưới đây. */
 class Hands : AccessibilityService() {
     companion object { @Volatile var now: Hands? = null }
@@ -50,11 +52,15 @@ class Hands : AccessibilityService() {
     private var last = 0L                 // lần chụp gần nhất
     private var shut = false              // vừa tắt game, lần mở tới phải mở lại từ đầu
 
-    override fun onServiceConnected() { bar = Bar(this); now = this; bar.refresh() }
+    override fun onServiceConnected() {
+        bar = Bar(this); now = this; bar.refresh()
+        watcher.execute { broken = runCatching { Run.broken(this) }.getOrNull(); runCatching { front() } }
+    }
+    @Volatile private var broken: Past? = null   // lần chạy bị máy tắt giữa chừng, game về trước màn hình là chạy tiếp
 
     override fun onUnbind(intent: Intent?): Boolean {
-        now = null
         Run.stop()
+        now = null
         watcher.shutdownNow()
         bar.remove()
         return super.onUnbind(intent)
@@ -64,12 +70,15 @@ class Hands : AccessibilityService() {
 
     /** Vừa đổi cửa sổ. Hỏi app nào ở trước có khi phải chờ app đó trả lời, nên hỏi ở luồng riêng. */
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        for (wait in listOf(0L, 700L)) watcher.schedule({ runCatching { front(); bar.refresh() } }, wait, TimeUnit.MILLISECONDS)
+        for ((wait, busy) in due) if (busy.compareAndSet(false, true))
+            watcher.schedule({ busy.set(false); runCatching { front(); bar.refresh() } }, wait, TimeUnit.MILLISECONDS)
     }
+    private val due = listOf(0L to AtomicBoolean(), 700L to AtomicBoolean())
 
     // ---- mắt ----
     /** live: lấy từ luồng quay màn hình cho nhanh, có khi câu cá. Không chụp được thì trả về null. */
     fun shot(live: Boolean): Shot? {
+        Run.beat()
         val s = (if (live) Eye.frame() else null) ?: capture() ?: return null
         s.black(bar.place)   // thanh nổi của app không phải hình trong game
         return s
@@ -87,7 +96,7 @@ class Hands : AccessibilityService() {
                 override fun onSuccess(result: ScreenshotResult) {
                     runCatching {   // hết bộ nhớ thì chụp lại, đừng để sập cả app
                         result.hardwareBuffer.use { buffer ->
-                            val b = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false) ?: return@use
+                            val b = plain(Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false) ?: return@use)
                             val data = ByteArray(b.byteCount)
                             b.copyPixelsToBuffer(ByteBuffer.wrap(data))
                             got[0] = Shot(data, b.width, b.height, b.rowBytes)
@@ -105,6 +114,15 @@ class Hands : AccessibilityService() {
             if (shot != null) return shot
         }
         return null
+    }
+
+    /** Máy có màn hình màu rộng thì cùng một màu mà ra số khác: đổi về sRGB như ảnh mẫu. */
+    private fun plain(b: Bitmap): Bitmap {
+        if (b.colorSpace?.isSrgb != false) return b
+        val out = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888, false, ColorSpace.get(ColorSpace.Named.SRGB))
+        Canvas(out).drawBitmap(b, 0f, 0f, null)
+        b.recycle()
+        return out
     }
 
     /** Phần mép trên màn hình bị tai thỏ hay lỗ camera chiếm. */
@@ -132,32 +150,31 @@ class Hands : AccessibilityService() {
     }
 
     // ---- app ----
-    /** App đang ở trước màn hình. Kéo thanh thông báo xuống hay khóa màn hình thì là com.android.systemui. */
-    fun front(): String? {
-        windows.firstOrNull { it.isFocused }?.root?.packageName?.let { seen = it.toString() }
-        return seen
+    private val screen get() = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+    private val AccessibilityWindowInfo.box get() = Rect().also { getBoundsInScreen(it) }
+    private val stack get() = windows.sortedByDescending { it.layer }
+
+    /** Rộng, cao của màn hình, rồi mỗi dòng một cửa sổ đang mở, cái trên cùng trước: số hiệu, loại, trái, trên, phải, dưới. coc/phone.py xem ai đang che game. */
+    fun scene() = stack.joinToString("\n", "${screen.width()} ${screen.height()}\n") { w -> w.box.let { "${w.id} ${w.type} ${it.left} ${it.top} ${it.right} ${it.bottom}" } }
+
+    /** Cửa sổ đó của app nào. */
+    fun owner(id: Int) = windows.firstOrNull { it.id == id }?.root?.packageName?.toString()
+
+    /** Bắt Android đếm lại các cửa sổ. Có máy nó cứ đưa cái nhớ sẵn, bong bóng chat đóng rồi mà vẫn báo còn. */
+    fun fresh() { if (Build.VERSION.SDK_INT >= 33) clearCache() else serviceInfo = serviceInfo }
+
+    /** App đang chiếm phần lớn màn hình, để biết lúc nào hiện thanh nổi. Kéo thanh thông báo xuống hay khóa màn hình thì là com.android.systemui. */
+    private fun front() {
+        val quarter = screen.let { it.width() * it.height() / 4 }
+        stack.firstOrNull { w -> w.type in listOf(AccessibilityWindowInfo.TYPE_APPLICATION, AccessibilityWindowInfo.TYPE_SYSTEM) && w.box.let { it.width() * it.height() } > quarter }
+            ?.root?.packageName?.let { seen = it.toString() }
+        if (seen == GAME) broken?.let { broken = null; Run.again(this, it) }
     }
 
     /** Màn hình chính của máy. */
+    fun home() = home
     private val home by lazy {
         packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
-    }
-
-    /** Cửa sổ đang mở chỉ là một bảng nhỏ, không phải cả một app. */
-    private fun small(): Boolean {
-        val r = Rect().also { box -> (windows.firstOrNull { it.isFocused } ?: return false).getBoundsInScreen(box) }
-        return resources.displayMetrics.let { r.height() < 0.8 * it.heightPixels || r.width() < 0.8 * it.widthPixels }
-    }
-
-    /** null là đang ở game, "home" là màn hình chính của máy, "bang" là có bảng hay bong bóng chat đè lên game, "app" là app khác hay màn hình khóa. */
-    fun elsewhere(): String? {
-        fun place(name: String?) = when {
-            name == null || name == GAME || name == "android" -> null
-            name == home || "launcher" in name -> "home"
-            name in ASKING || small() -> "bang"
-            else -> "app"
-        }
-        return place(seen)?.let { place(front()) }   // seen có sẵn, khỏi hỏi Android mỗi lần chụp
     }
 
     fun open(name: String) {
@@ -174,6 +191,7 @@ class Hands : AccessibilityService() {
         listOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)
 
     fun say(line: String) { Run.say(line); refresh() }
+    fun done(text: String) { Run.done(this, text); refresh() }
     fun refresh() = bar.refresh()
 
     // ---- đọc chữ ----

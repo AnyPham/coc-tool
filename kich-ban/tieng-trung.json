@@ -3,7 +3,7 @@
   "da_kiem": ["Chạy ải", "Tổng tiến công"],
   "da_thay": {"战斗": "nút Chiến Đấu ở thanh dưới", "营地": "nút Trại ở thanh dưới, màn Pinball",
     "糖果机": "nút Pinball ở thanh dưới", "世界地图": "nút Bản Đồ ở màn chọn ải", "上阵": "số thú ở màn xếp đội", "Lvl": "cấp trên thẻ thú", "胜利": "màn thắng ải", "继续": "nút ở màn thắng ải", "失败": "màn thua ải", "确认": "nút ở bảng hỏi khi chưa đủ 15 con",
-    "后台推关": "nút cho trận chạy ngầm", "夺金": "nút Săn Vàng ở thanh dưới", "势力": "nút Liên Minh ở bản đồ Săn Vàng", "参与": "nút ở bảng tổng tiến công",
+    "后台推关": "nút cho trận chạy ngầm", "夺金": "nút Săn Vàng ở thanh dưới", "势力": "nút Liên Minh ở bản đồ Săn Vàng", "战况": "nút Chiến Báo ở đó", "商店": "nút Cửa Hàng ở đó", "玩法": "nút Chế Độ ở thanh dưới", "参与": "nút ở bảng tổng tiến công",
     "申请中": "nút đó khi đã xin vào", "确定": "nút ở bảng kết quả tổng tiến công", "首领来袭": "ô nhỏ khi tới ải trùm"},
   "chu": {
     "Tổng Giá Trị": "总价值",
@@ -39,7 +39,10 @@
     "Triển Khai": "上阵|部署",
     "Quay lại": "后台推关",
     "Săn Vàng": "夺金",
-    "Liên Minh": "势力"
+    "Liên Minh": "势力",
+    "Chiến Báo": "战况",
+    "Cửa Hàng": "商店",
+    "Chế Độ": "玩法"
   },
   "nhom": {
     "di_tiep": ["领取", "继续", "确认", "确定", "接受", "同意", "完成"],

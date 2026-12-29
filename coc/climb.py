@@ -12,7 +12,7 @@ import cv2
 from . import arrange, formation, guess
 from .ban import GAME, MARK, OTHER, TRUNG, keys
 from .engine import Stop
-from .learn import CROSS, Escape, Trouble, corner
+from .learn import CROSS, Escape, Trouble, corner, glow
 from .vision import Word, find, plain
 
 LEARNED = formation.HERE / f"da-hoc{MARK}.json"   # {ải: {"thắng": [đội], "thua": [đội], "còn": {thứ tự đội thua: [giây]}, "cấp": cấp thú lúc thua}},
@@ -28,6 +28,9 @@ DONE = (450, 1332)                    # nút Xác Nhận ở bảng kết quả 
 RESTART = (450, 1096)                 # nút ở bảng Thông Báo Hệ Thống
 BACK = (70, 1505)                     # mũi tên quay ra ở màn xếp đội
 OUT = {"màn chính": PINBALL, "bản đồ": CLOSE, "bản đồ vàng": CLOSE, "xếp": BACK, "thắng": NEXT, "thua": RETRY, "đánh": HIDE, "tổng xong": DONE}   # đường về màn Pinball
+# Chữ ở hàng nút dưới đáy: (hàng trên, hàng dưới, [(chữ, trái, phải)]). Đọc ra một nút là đủ biết màn nào.
+FOOT = {"bản đồ vàng": (1410, 1456, [("Liên Minh", 740, 870), ("Chiến Báo", 190, 322), ("Phần Thưởng", 570, 706), ("Cửa Hàng", 25, 151)]),
+        "nhà": (1535, 1586, [("Săn Vàng", 385, 515), ("Chế Độ", 207, 335), ("Chiến Đấu", 28, 160)])}
 LACK = 2        # đội hình trên tatariwiki.com mà mình thiếu quá 2 con thì bỏ qua
 FRESH = 0.07    # ở ải khó, đội trên trang chưa đánh thì 100 lần được chừng 7 lần qua (đo trên 54 trận)
 TIRED = 5       # đội thua chừng này trận ở một ải thì chỉ còn tin một nửa, 10 trận còn một phần năm
@@ -250,6 +253,8 @@ class Climber:
         """Tên màn hình đang mở, None là đang đánh, đang chuyển cảnh hoặc màn lạ."""
         if img.shape[:2] != SIZE:
             return None
+        if self.last == "nhà" and glow(img) > 150 and self.label(img[1535:1582, 735:880], "Trại"):   # đứng canh loa thì nhìn hoài màn này: khỏi đọc các chỗ khác
+            return "nhà"
         if self.hand.count(img) is not None:
             return "xếp"
         if green(img, 1450, 1530) > 0.5 and find(self.reader.read(img[390:560]), "Chiến Thắng"):
@@ -260,13 +265,20 @@ class Climber:
             return "bản đồ"
         if self.label(img[1535:1582, 735:880], "Pinball"):
             return "màn chính"
-        for area, text, name in ((img[1490:1546, 410:600], "Quay lại", "đánh"), (img[1535:1586, 385:515], "Săn Vàng", "nhà"),
-                                 (img[1410:1456, 740:870], "Liên Minh", "bản đồ vàng")):
-            if self.label(area, text):
+        if self.label(img[1490:1546, 410:600], "Quay lại"):
+            return "đánh"
+        for name in FOOT:
+            if self.footed(img, name):
                 return name
         if green(img, 1290, 1375, 280, 620) > 0.6 and self.label(img[1300:1365, 290:610], "Xác Nhận"):
             return "tổng xong"
         return None
+
+    def footed(self, img, screen):
+        """Hàng nút dưới đáy có phải của màn đó không. Thường chỉ cần đọc một nút; hơn một giây chưa ra màn nào thì đọc cả các nút khác,
+        vì pháo hoa, thông báo hay bong bóng chat có khi che mất nút kia."""
+        y0, y1, names = FOOT[screen]
+        return any(self.label(img[y0:y1, x0:x1], text) for text, x0, x1 in names[:None if time.time() - self.seen > 1 else 1])
 
     def label(self, area, text):
         return find([Word(self.reader.line(area)[0], 0, 0)], text) is not None

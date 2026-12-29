@@ -23,7 +23,11 @@ Máy cần Android 11 trở lên và đã cài game. Có đủ 4 tool như trên
 
 Trong game có một nút nhỏ ở góc trên: đỏ là đang chạy, bấm vào để dừng; vàng là đang nghỉ, bấm vào để chạy tiếp.
 
-Tool đang chạy thì màn hình phải sáng và game phải nằm trước màn hình, nên bạn đừng dùng máy làm việc khác. Có cuộc gọi hay bạn chuyển sang app khác thì tool đứng chờ, về lại game là nó làm tiếp. Muốn nghỉ hẳn thì bấm nút đỏ, vì ra màn hình chính một lát là tool tự mở lại game.
+Tool đang chạy thì màn hình phải sáng và game phải nằm trước màn hình, nên bạn đừng dùng máy làm việc khác. Có cuộc gọi hay bạn chuyển sang app khác thì tool đứng chờ, về lại game là nó làm tiếp. Bong bóng chat Messenger, Zalo nằm đè lên game thì không sao, tool tự né. Muốn nghỉ hẳn thì bấm nút đỏ, vì ra màn hình chính một lát là tool tự mở lại game.
+
+**Có bản mới** thì mở app lên là thấy bảng báo, bấm **Cập nhật** là xong, không phải tải hay cài lại app. Lâu lâu có bản phải thay cả app thì bảng sẽ ghi **Tải app mới**.
+
+**Muốn xem lại lỗi** thì bấm **Lịch sử các lần chạy** ở cuối màn chính của app. Mỗi lần chạy có đủ nhật ký và kết quả, bấm **Chép** hay **Gửi** để đưa cho người khác xem.
 
 ### Play Protect chặn không cho cài
 
@@ -78,7 +82,7 @@ Tool đang chạy thì đừng bấm vào game. Bạn vẫn mở web, chơi game
 
 **Tìm cổ vật.** Tự đi săn cổ vật, được món phá kỷ lục thì rút lui để giữ. Trước khi bấm Bắt đầu, bạn mở sẵn màn **Phiêu Lưu Cổ Vật**. Nó đi tới khi hết đuốc, muốn ít hơn thì ghi **Số lượt**.
 
-**Câu cá.** Bấm **Bắt đầu** là tool tự vào Cuộc Thi Câu Cá, thả cần, canh vùng vàng và kéo cá tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ rồi vào. Hệ số nhân bạn đặt trong game sao thì tool câu vậy: x10 thì mỗi lần câu tốn 10 cần và điểm nhân 10. Tool này mới thử bằng ảnh và video, chưa câu thật, nên mấy con đầu bạn ngó giúp.
+**Câu cá.** Bấm **Bắt đầu** là tool tự vào Cuộc Thi Câu Cá, thả cần, canh vùng vàng và kéo cá tới khi hết cần. Sự kiện chưa mở thì nó chờ tới giờ rồi vào. Hệ số nhân bạn đặt trong game sao thì tool câu vậy: x10 thì mỗi lần câu tốn 10 cần và điểm nhân 10.
 
 Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, lần sau gặp lại là qua ngay. Game văng hay LDPlayer tự sập thì tool mở lại rồi chơi tiếp. Tool không bấm nút nào có giá tiền.
 
@@ -91,8 +95,8 @@ Gặp màn lạ hay bị kẹt thì tool tự tìm cách ra rồi ghi nhớ, l�
 | Tool báo tài khoản vừa mở ở **máy khác** | Game chỉ cho chơi ở một nơi. Thoát game ở máy kia rồi bấm **Bắt đầu** |
 | Mở `chay.bat` mà cửa sổ đen đòi cài Python | Bạn tải nhầm bản mã nguồn. Tải lại bằng link ở đầu trang |
 | Máy chậm | Tắt bớt phần mềm khác. Máy 8 GB RAM chỉ nên mở một giả lập |
-| Tool dừng mà không rõ vì sao | Mở tệp `nhat-ky.txt`, xem mấy dòng cuối |
-| Không biết mình dùng bản mới chưa | Số trên tiêu đề cửa sổ phải trùng với số ở [trang tải](https://github.com/AnyPham/coc-tool/releases/latest) |
+| Tool dừng mà không rõ vì sao | Chọn lần chạy đó ở ô **Nhật ký**, xem mấy dòng cuối. Trên điện thoại thì vào **Lịch sử các lần chạy** |
+| Không biết mình dùng bản mới chưa | Số trên tiêu đề cửa sổ, hay ở cuối màn chính của app, phải trùng với số ở [trang tải](https://github.com/AnyPham/coc-tool/releases/latest) |
 
 ### Chỉnh LDPlayer bằng tay
 
@@ -141,11 +145,14 @@ Viết bằng Python 3.12: chụp màn hình và bấm qua ADB, đọc chữ b�
 | `coc/device.py`, `vision.py`, `faces.py` | chụp và bấm giả lập, đọc chữ, nhận mặt thú |
 | `kich-ban/` | luật tìm cổ vật và chữ tiếng Trung |
 | `coc/phone.py`, `long.py`, `ocr.py` | bản điện thoại: chụp và bấm qua dịch vụ Trợ năng, ghép màn hình dài về khuôn 900x1600, đọc chữ |
+| `coc/cac-ban.json` | các bản đã ra và có gì mới |
 | `android/` | app Android bọc ngoài, viết bằng Kotlin, chạy phần Python bằng Chaquopy |
 
 Tool nhớ đội nào thắng, thua ở ải nào trong `doi-hinh/da-hoc*.json`, nhớ chỗ từng thẻ thú trong `doi-hinh/nho-the*.json` (đuôi `-trung` là của bản Trung, hai bản không dùng chung tệp nào nên chạy cùng lúc được). Chép hai tệp này sang máy khác thì khỏi học lại.
 
 Cách gỡ từng màn lạ, từng lỗi nằm trong `doi-hinh/kinh-nghiem*.json`. Tệp này có chữ đọc từ màn hình nên không đưa lên đây, đổi máy thì chép tay. Sửa tay cũng được, xem đầu tệp `coc/learn.py`.
+
+Máy tính và điện thoại dùng chung phần Python, cùng số bản là cùng mã. Đưa bản mới lên: ghi vào `coc/cac-ban.json`, đẩy nhánh `main`, rồi chạy `android/va.py` để app điện thoại nhận bản vá. Có sửa phần Kotlin thì tăng `versionCode` rồi chạy `android/dua-len.sh` trước khi đẩy.
 
 Tệp tải về do GitHub tự gom: mã nguồn, Python, thư viện và `adb.exe` của Google, xem `.github/dong-goi.py`. Muốn sửa mã thì dùng `git clone`, lần đầu bấm `chay.bat` nó tự cài Python và thư viện vào `.venv`.
 
