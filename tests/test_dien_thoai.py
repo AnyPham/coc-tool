@@ -198,6 +198,24 @@ def test_anh_that_cua_may_dai(name, tool, place, top, reader):
         assert [at for _, at, _ in rally.invites(img, reader)] == ["(28, 21)", "(31, 21)", "(21, 11)"]
 
 
+@pytest.mark.parametrize("name, x, y", [("viet-tong-moi", 472, 694), ("viet-tong-chong-dang-danh", 472, 695)])
+@pytest.mark.parametrize("at", [430, 950, 1480])
+def test_the_o_khuc_nao_cua_ban_do_dai_cung_bam_trung(at, name, x, y, reader):
+    """Màn dài thì mỗi lần tool chỉ nhìn một khúc bản đồ: thẻ hay chồng thẻ nằm ở khúc nào thì lúc bấm cũng phải tính theo khúc đó."""
+    class Once(Hands):
+        def touch(self, flat):
+            super().touch(flat)
+            raise climb.Stop("")
+    img = picture(REAL / "dai-vang.jpg")
+    img[at - 60:at + 90, 360:540] = picture(next(REAL.glob(name + ".*")))[y - 60:y + 90, x - 90:x + 90]
+    hands = Once(img)
+    c = climb.Climber(phone.Phone(hands), reader)
+    c.wait = lambda seconds: None
+    with pytest.raises(climb.Stop):
+        rally.Rally(c).visit()
+    assert hands.strokes[0][2][0] == pytest.approx((450, at), abs=8)
+
+
 def test_man_la_thi_nhin_tron_man_hinh():
     """Màn lạ: thu cả màn vào khuôn, bấm chỗ nào trong ảnh thu nhỏ cũng trúng đúng chỗ đó; chỗ quen thì vẫn theo khuôn thường."""
     hands, p = shown("viet-cua-hang", "bảng", 2000, 96)
