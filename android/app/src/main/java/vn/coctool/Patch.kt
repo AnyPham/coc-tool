@@ -104,7 +104,7 @@ object Patch {
             Log.i("coc-tool", "bản vá ${new.number}: ${why ?: "xong"}")
             doing = null
             if (why == null) this.new = null
-            then(why?.let { if (it is java.io.IOException) "Không tải được, xem lại mạng rồi bấm Cập nhật lần nữa." else "Chưa cập nhật được: ${it.message}." })
+            then(why?.let { if (it is java.io.IOException) "Không tải được, xem lại mạng rồi bấm Cập nhật lần nữa." else "Lý do: ${it.message}. Lát nữa bạn thử lại." })
         }
     }
 

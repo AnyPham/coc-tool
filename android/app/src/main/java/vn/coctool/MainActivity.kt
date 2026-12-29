@@ -63,12 +63,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         draw()
-        Patch.look(this) { if (it == null) runOnUiThread { if (home()) draw(); offer() } }
+        Patch.look(this) { if (it == null) runOnUiThread { if (!asking && side == null) draw(); offer() } }
         offer()
     }
-
-    /** Đang ở danh sách tool. */
-    private fun home() = !asking && side == null && tool == null
 
     override fun onPause() { super.onPause(); room.removeCallbacks(watch) }
 
@@ -106,12 +103,7 @@ class MainActivity : Activity() {
             words("Bật quyền trước khi chạy", 17f, Look.YELLOW, true),
             words("Làm một lần, chừng một phút. App chỉ dẫn từng bước.", 14f, Look.SOFT).at(top = 4),
             button("Bật quyền", tall = 46) { asking = true; draw() }.at(top = 12), line = Look.YELLOW).at(top = 18)
-        Patch.new?.let { new ->
-            views += card(
-                words("Đã có bản mới của COC Tool", 17f, Look.YELLOW, true),
-                words(news(new), 14f, Look.SOFT).at(top = 4),
-                button(if (new.big) "Tải app mới" else "Cập nhật", tall = 46) { update() }.at(top = 12), line = Look.YELLOW).at(top = 18)
-        }
+        newer()?.let { views += it.at(top = 18) }
         Tools.all(this).forEachIndexed { i, t ->
             views += row(
                 FrameLayout(this).apply {
@@ -143,6 +135,12 @@ class MainActivity : Activity() {
     private fun news(new: Patch.New) = "Bản ${new.number}, ngày ${new.date}\n\n${points(new.items)}\n\n" +
         if (new.big) "Bản này phải tải app mới rồi mở lên cài đè. Những gì tool đã học vẫn còn."
         else "Bấm Cập nhật là app tự vá ngay, không phải tải hay cài lại. Những gì tool đã học vẫn còn."
+
+    /** Thẻ báo có bản mới, null là đang dùng bản mới nhất. */
+    private fun newer() = Patch.new?.let { new ->
+        card(words("Đã có bản mới của COC Tool", 17f, Look.YELLOW, true), words(news(new), 14f, Look.SOFT).at(top = 4),
+            button(if (new.big) "Tải app mới" else "Cập nhật", tall = 46) { update() }.at(top = 12), line = Look.YELLOW)
+    }
 
     private fun dialog(title: String, text: String) =
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title).setMessage(text)
@@ -280,6 +278,7 @@ class MainActivity : Activity() {
         if (box.childCount > 0) views += box.at(top = 16)
         views += main.at(top = 16)
         views += end.at(top = 14)
+        newer()?.let { views += it.at(top = 14) }
         views += row(words("Nhật ký", 16f, Look.TEXT, true).at(0, weight = 1f), link("Các lần trước") { side = LOGS; draw() }.at(-2)).at(top = 10)
         views += card(out).at(top = 2)
         return column(*views.toTypedArray()).apply { isFocusableInTouchMode = true }
